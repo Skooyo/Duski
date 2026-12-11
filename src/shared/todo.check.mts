@@ -1,5 +1,6 @@
 // Self-check for the todo.md notebook format. Run: npm run check
 import assert from 'node:assert/strict';
+import { assetLink, pathProblem } from './notes.ts';
 import { formatBlock, parseBlock, parseTodos, parseWhen, shown, stamp, toDate, type TodoBlock } from './todo.ts';
 
 const lines = [
@@ -74,5 +75,11 @@ assert.equal(shown(parseBlock('- [x] Plain markdown'), at('2026-11-06 10:00')), 
 assert.equal(shown(parseBlock('- [x] Checked 23 h ago done:2026-11-05 11:00'), at('2026-11-06 10:00')), true);
 assert.equal(shown(parseBlock('- [x] Checked 25 h ago done:2026-11-05 09:00'), at('2026-11-06 10:00')), false);
 assert.equal(shown(parseBlock('- [ ] Open'), at('2026-11-06 10:00')), true);
+
+// Note paths and image links: a bad part is refused; a link from a subfolder climbs to notes/assets/, spaces encoded.
+assert.equal(pathProblem('Work/Clients'), null);
+assert.equal(pathProblem('Work/../x'), 'A name cannot start or end with a space or a dot.');
+assert.equal(assetLink('notes/Work/Clients.md', 'a b.png'), '../assets/a%20b.png');
+assert.equal(assetLink('todo.md', 'x.png'), 'notes/assets/x.png');
 
 console.log('todo format: ok');

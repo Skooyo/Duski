@@ -11,7 +11,7 @@ import { AGENT_HOME, agentHomeWarning, changeAgentHome, getConfig, loadConfig } 
 import { initPie, togglePie } from './pie';
 import { initPopupIpc, showPopup } from './popup';
 import { selectRegion } from './region';
-import { initTodos, openTodo } from './todo';
+import { initNotes, openNotes } from './notes';
 import { createTray, notify, toast } from './tray';
 import { initViewerIpc } from './viewer';
 
@@ -37,7 +37,7 @@ function start(): void {
   repairLoginItem();
   const configError = loadConfig();
   const cfg = getConfig();
-  createTray([{ label: 'Open chat', click: openChat }, { label: 'Open todo', click: openTodo }, { label: 'Show Ask window', click: showAskWindow }, { label: 'Check for updates', click: () => checkForUpdates(true) }, { type: 'separator' }]);
+  createTray([{ label: 'Open chat', click: openChat }, { label: 'Open notes', click: () => openNotes() }, { label: 'Show Ask window', click: showAskWindow }, { label: 'Check for updates', click: () => checkForUpdates(true) }, { type: 'separator' }]);
   if (configError) notify('Duski config', configError);
   const homeWarning = agentHomeWarning();
   if (homeWarning) toast('Duski agent folder', homeWarning, () => void changeAgentHome());
@@ -52,7 +52,7 @@ function start(): void {
 
   initPopupIpc();
   initChatIpc();
-  initTodos();
+  initNotes();
   initAskIpc();
   initViewerIpc();
   initPie(actions, (action, cursor) => {
@@ -95,7 +95,7 @@ function checkForUpdates(manual: boolean): void {
 }
 
 function contextAt(cursor: Point): ActionContext {
-  return { cursor, getSelectedText, selectRegion, runClaude, showPopup, openChat, openTodo, showAsk };
+  return { cursor, getSelectedText, selectRegion, runClaude, showPopup, openChat, openNotes, showAsk };
 }
 
 function registerHotkey(hotkey: string): void {

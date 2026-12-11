@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <title>Duski Notes</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="notes.css" />
+  <link rel="stylesheet" href="notes-editor.css" />
+</head>
+<body class="notes">
+  <header class="n-top">
+    <button id="side-toggle" type="button" class="n-icon" aria-controls="side" aria-expanded="true" aria-label="Hide sidebar" aria-keyshortcuts="Control+\">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>
+    </button>
+    <span id="status" class="n-status" role="status" data-kind="ok"><span class="n-dot"></span><span>Saved</span></span>
+    <span class="n-spacer"></span>
+    <button id="chat" type="button" class="n-btn n-accent">Chat about this note</button>
+    <button id="popout" type="button" class="n-btn">Pop out</button>
+    <button id="pin" type="button" class="n-btn" aria-pressed="false" title="Keep on top">Pin</button>
+  </header>
+  <div class="n-body">
+    <nav id="side" aria-label="Notes">
+      <label class="n-search">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+        <span class="n-sr">Search notes</span>
+        <input id="search" type="search" placeholder="Search notes" />
+        <kbd title="Ctrl+P jumps to a note">Ctrl P</kbd>
+      </label>
+      <div id="list" class="n-list"></div>
+      <div id="undo" class="n-undo" role="status" hidden></div>
+      <div id="new-wrap"></div>
+    </nav>
+    <main class="n-card" aria-label="Note">
+      <input id="title" class="n-title" type="text" aria-label="Note name" spellcheck="false" />
+      <div id="editor"></div>
+      <section id="others" class="n-others" aria-labelledby="others-head" hidden>
+        <div class="n-others-head">
+          <h2 id="others-head">From other notes</h2><span class="n-count"></span><span class="n-spacer"></span>
+          <button type="button" class="n-icon" aria-expanded="true" aria-controls="others-list">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          </button>
+        </div>
+        <ul id="others-list"></ul>
+      </section>
+    </main>
+  </div>
+  <div id="more" class="n-menu" role="menu" hidden></div>
+  <dialog id="switcher" class="n-switcher" aria-label="Go to a note">
+    <input id="sw-input" type="text" role="combobox" aria-expanded="true" aria-controls="sw-list" aria-autocomplete="list" aria-label="Note name or text in a note" placeholder="Go to a note" />
+    <ul id="sw-list" role="listbox" aria-label="Notes"></ul>
+  </dialog>
+  <script src="../dist/renderer/notes.js"></script>
+</body>
+</html>

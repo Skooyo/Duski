@@ -34,6 +34,12 @@ window.duski.on('chat:replay', (events: ChatEvent[], isBusy: boolean) => {
   log.scrollTop = log.scrollHeight;
 });
 window.duski.on('chat:event', (e: ChatEvent) => apply(e));
+// "Chat about this note" in Notes: the note joins the attachments like a dropped file.
+window.duski.on('chat:attach', (f: AttachedFile) => {
+  if (!pending.some((p) => p.path === f.path)) pending.push({ kind: 'file', ...f });
+  renderPending();
+  input.focus();
+});
 window.duski.send('chat:ready');
 // A finished diagram is taller than its placeholder; keep the newest reply in view.
 onDiagramChange(() => (busy || log.scrollHeight - log.scrollTop < 2 * log.clientHeight) && (log.scrollTop = log.scrollHeight));

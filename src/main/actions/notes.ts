@@ -1,10 +1,10 @@
 import type { PieAction } from './types';
 
-export const todo: PieAction = {
-  id: 'todo',
-  label: 'Todo',
-  icon: '✅',
+export const notes: PieAction = {
+  id: 'notes',
+  label: 'Notes',
+  icon: '📝',
   async run(ctx) {
-    ctx.openTodo();
+    ctx.openNotes();
   },
 };

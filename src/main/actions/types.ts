@@ -29,7 +29,7 @@ export interface ActionContext {
   runClaude(o: RunOptions): ClaudeRun;
   showPopup(anchor: Point): PopupHandle;
   openChat(): void;
-  openTodo(): void;
+  openNotes(): void;
   showAsk(anchor: Point, input: AskInput): void;
 }
 

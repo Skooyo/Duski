@@ -10,9 +10,16 @@ let win: BrowserWindow | null = null;
 let sessionId: string | null = null;
 let run: ClaudeRun | null = null;
 let events: ChatEvent[] = [];
+let ready = false; // the window's script listens for 'chat:attach'
+let attachQueue: AttachedFile[] = [];
 
 export function initChatIpc(): void {
-  ipcMain.on('chat:ready', (e) => e.sender.send('chat:replay', events, run !== null));
+  ipcMain.on('chat:ready', (e) => {
+    e.sender.send('chat:replay', events, run !== null);
+    ready = true;
+    for (const f of attachQueue) e.sender.send('chat:attach', f);
+    attachQueue = [];
+  });
   ipcMain.on('chat:send', (_e, text: string, images: unknown, files: unknown) =>
     send(String(text), Array.isArray(images) ? images : [], Array.isArray(files) ? files : []),
   );
@@ -37,6 +44,7 @@ export function openChat(): void {
   }
   const w = savedWindow('chatWindow', 'Duski Chat');
   win = w;
+  ready = false;
   // Links in replies open in the browser, never inside the chat window.
   w.webContents.setWindowOpenHandler(({ url }) => {
     openExternal(url);
@@ -50,6 +58,15 @@ export function openChat(): void {
     win = null; // the window is destroyed to free RAM; the session stays
   });
   void w.loadFile(path.join(__dirname, '..', 'static', 'chat.html'));
+}
+
+/** Opens Chat with `file` in the attachments for the next message, as if the user dropped it there. */
+export function attachToChat(file: string): void {
+  const [f] = checkFiles([{ path: file }]);
+  if (!f) return;
+  openChat();
+  if (ready) win?.webContents.send('chat:attach', f);
+  else attachQueue.push(f);
 }
 
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/;

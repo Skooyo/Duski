@@ -1,0 +1,109 @@
+/* Duski Notes editor: CodeMirror live preview (src/renderer/notes/editor.ts) and the reminder panel. Loaded after notes.css.
+   The selectors start with .notes .cm-editor so they win over CodeMirror's own injected theme. */
+
+.notes .cm-editor { height: 100%; color: var(--n-ink); background: none; }
+.notes .cm-editor.cm-focused { outline: none; } /* the caret shows the focus */
+.notes .cm-editor .cm-scroller { font: 15px/1.6 var(--n-font); }
+.notes .cm-editor .cm-content { width: 100%; padding: 0 0 24px; caret-color: var(--n-ink); }
+.notes .cm-editor .cm-cursor { border-left: 2px solid var(--n-ink); }
+.notes .cm-editor .cm-selectionBackground,
+.notes .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: color-mix(in srgb, var(--n-accent) 28%, transparent); }
+.notes .cm-editor .cm-placeholder, .notes .cm-editor .cm-n-ph { color: var(--n-mute); opacity: 0.75; pointer-events: none; }
+
+/* Headings by level */
+.notes .cm-editor .cm-n-h1 { padding-top: 18px; font-size: 28px; line-height: 1.25; }
+.notes .cm-editor .cm-n-h2 { padding-top: 14px; font-size: 20px; line-height: 1.35; }
+.notes .cm-editor .cm-n-h3 { padding-top: 10px; font-size: 17px; }
+.notes .cm-editor .cm-n-h1, .notes .cm-editor .cm-n-h2, .notes .cm-editor .cm-n-h3 { font-weight: 700; }
+
+.notes .cm-editor .cm-n-bullet { color: var(--n-mute); }
+.notes .cm-editor .cm-n-link { color: var(--n-accent-strong); text-decoration: underline; text-underline-offset: 2px; }
+.notes .cm-editor .cm-n-quote { padding-left: 14px; border-left: 3px solid var(--n-line); color: var(--n-mute); }
+.notes .cm-editor .cm-n-hr { background: linear-gradient(var(--n-line), var(--n-line)) center / 100% 1px no-repeat; }
+.notes .cm-editor .cm-n-icode { padding: 1px 5px; border-radius: 6px; background: var(--n-surface); font-family: var(--n-mono); font-size: 0.9em; }
+
+/* Code blocks: one surface card over the fenced lines */
+.notes .cm-editor .cm-n-cb { padding: 0 16px; background: var(--n-surface); font: 13.5px/1.6 var(--n-mono); }
+.notes .cm-editor .cm-n-cb-first { padding-top: 8px; border-radius: var(--n-radius-sm) var(--n-radius-sm) 0 0; }
+.notes .cm-editor .cm-n-cb-last { padding-bottom: 8px; border-radius: 0 0 var(--n-radius-sm) var(--n-radius-sm); }
+.notes .cm-editor .cm-n-cb-first.cm-n-cb-last { border-radius: var(--n-radius-sm); }
+.notes .cm-editor .cm-n-fence, .notes .cm-editor .cm-n-fence * { color: var(--n-mute); }
+
+/* Diagrams and images: a click shows their source */
+.notes .cm-editor .cm-n-mermaid { padding: 4px 0; cursor: text; }
+.notes .cm-editor .cm-n-mermaid .diagram { cursor: text; }
+.notes .cm-editor .cm-n-img { cursor: text; }
+.notes .cm-editor .cm-n-img img { display: block; max-width: 100%; margin: 4px 0; border-radius: var(--n-radius-sm); }
+.notes .cm-editor .cm-n-img-missing { color: var(--n-mute); }
+
+/* To-dos: a checkbox, the text, then a reminder chip or a clock that shows on hover and on the caret's line */
+.notes .cm-editor .cm-n-check { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--n-accent); cursor: pointer; }
+.notes .cm-editor .cm-n-done { color: var(--n-mute); text-decoration: line-through; }
+.notes .cm-editor .cm-n-due, .notes .cm-editor .cm-n-clock {
+  margin-left: 8px; border: 0; border-radius: 999px; background: var(--n-surface); color: var(--n-mute); cursor: pointer; vertical-align: 1px;
+}
+.notes .cm-editor .cm-n-due { padding: 0 10px; font: 600 13px/1.6 var(--n-font); }
+.notes .cm-editor .cm-n-due.today { background: var(--n-ok-soft); color: var(--n-ok); }
+.notes .cm-editor .cm-n-due.tomorrow { background: var(--n-warn-soft); color: var(--n-warn); }
+.notes .cm-editor .cm-n-due.overdue { background: var(--n-bad-soft); color: var(--n-bad); }
+.notes .cm-editor .cm-n-checked .cm-n-due { opacity: 0.6; }
+.notes .cm-editor .cm-n-clock { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; background: none; opacity: 0; vertical-align: -5px; }
+.notes .cm-editor .cm-n-clock svg { width: 14px; height: 14px; }
+.notes .cm-editor .cm-n-todo:hover .cm-n-clock, .notes .cm-editor .cm-n-caret .cm-n-clock, .notes .cm-editor .cm-n-clock:focus-visible { opacity: 1; }
+.notes .cm-editor .cm-n-due:hover, .notes .cm-editor .cm-n-clock:hover { color: var(--n-ink); }
+.notes .cm-editor .cm-n-check:focus-visible, .notes .cm-editor .cm-n-due:focus-visible, .notes .cm-editor .cm-n-clock:focus-visible {
+  outline: 2px solid var(--n-accent); outline-offset: 2px;
+}
+
+/* Reminder panel (src/renderer/notes/reminder-panel.ts) */
+#n-remind {
+  position: fixed; z-index: 20; width: 320px; max-height: calc(100vh - 16px); overflow-y: auto;
+  background: var(--n-raised); color: var(--n-ink); border: 1px solid var(--n-line); border-radius: var(--n-radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); font: 13px/1.5 var(--n-font);
+}
+#n-remind[hidden] { display: none; }
+#n-remind svg { flex: none; width: 16px; height: 16px; }
+#n-remind button { font: inherit; color: var(--n-ink); background: none; border: 1px solid var(--n-line); border-radius: 999px; cursor: pointer; }
+#n-remind button:hover:not(:disabled) { border-color: var(--n-accent); }
+#n-remind button:focus-visible, #n-when:focus-visible { outline: 2px solid var(--n-accent); outline-offset: 1px; }
+#n-remind button:disabled { opacity: 0.35; cursor: default; }
+#n-remind kbd { padding: 0 5px; border: 1px solid var(--n-line); border-radius: 6px; color: var(--n-mute); font: 13px var(--n-font); }
+#n-remind .r-search { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--n-line); color: var(--n-mute); }
+#n-when { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--n-ink); font: inherit; font-size: 14px; outline: none; }
+#n-when::placeholder { color: var(--n-mute); }
+#n-remind .r-list { display: flex; flex-direction: column; padding: 6px; }
+#n-remind .r-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border: 0; border-radius: var(--n-radius-sm); text-align: left; }
+#n-remind .r-row.active { background: var(--n-accent-soft); }
+#n-remind .r-row .name { flex: 1; }
+#n-remind .r-row .when { color: var(--n-mute); font-variant-numeric: tabular-nums; }
+#n-remind .r-row.typed .name { font-weight: 700; }
+#n-remind .r-row.bad { color: var(--n-mute); cursor: default; }
+#n-remind .r-row.remove { color: var(--n-bad); }
+#n-remind .r-section { padding: 8px 14px 12px; border-top: 1px solid var(--n-line); }
+#n-remind .r-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; color: var(--n-mute); font-weight: 600; }
+#n-remind .r-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; text-align: center; }
+#n-remind .r-cal .wd { padding-bottom: 2px; color: var(--n-mute); }
+#n-remind .r-cal button { height: 30px; padding: 0; border-color: transparent; border-radius: 999px; font-variant-numeric: tabular-nums; }
+#n-remind .r-cal button:hover:not(:disabled) { background: var(--n-accent-soft); border-color: transparent; }
+#n-remind .r-cal button.weekend { color: var(--n-mute); }
+#n-remind .r-cal button.today { color: var(--n-accent-strong); font-weight: 700; }
+#n-remind .r-cal button.on { background: var(--n-accent); color: var(--n-on-accent); font-weight: 700; }
+#n-remind .r-times { display: flex; flex-wrap: wrap; gap: 6px; }
+#n-remind .r-times button { padding: 3px 12px; font-variant-numeric: tabular-nums; }
+#n-remind .ready { border-color: var(--n-accent); }
+#n-remind .r-times .more { color: var(--n-mute); border-style: dashed; }
+#n-remind .r-head .back { padding: 0 4px; border: 0; color: var(--n-accent-strong); }
+#n-remind .r-clock { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: start; }
+#n-remind .r-ampm { display: flex; flex-direction: column; gap: 2px; padding: 2px; border: 1px solid var(--n-line); border-radius: var(--n-radius-sm); }
+#n-remind .r-ampm button { padding: 3px 10px; border: 0; color: var(--n-mute); }
+#n-remind .r-ampm button.on { background: var(--n-accent-soft); color: var(--n-ink); font-weight: 700; }
+#n-remind .r-hours, #n-remind .r-mins { display: grid; gap: 4px; }
+#n-remind .r-hours { grid-template-columns: repeat(6, 1fr); }
+#n-remind .r-mins { grid-column: 2; grid-template-columns: repeat(4, 1fr); }
+#n-remind .r-hours button, #n-remind .r-mins button { height: 30px; padding: 0; font-variant-numeric: tabular-nums; }
+#n-remind .r-hours button.on { background: var(--n-accent); border-color: var(--n-accent); color: var(--n-on-accent); font-weight: 700; }
+#n-remind .r-foot[hidden] { display: none; }
+#n-remind .r-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--n-line); background: var(--n-surface); color: var(--n-mute); }
+#n-remind .r-foot b { color: var(--n-ink); font-weight: 700; }
+#n-remind .r-foot .grow { flex: 1; }
+#n-remind .r-foot .remove { padding: 2px 10px; border: 0; color: var(--n-bad); }

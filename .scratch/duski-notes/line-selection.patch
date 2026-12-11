@@ -1,0 +1,149 @@
+diff --git a/src/renderer/todo.ts b/src/renderer/todo.ts
+index fb5a35b..5303aea 100644
+--- a/src/renderer/todo.ts
++++ b/src/renderer/todo.ts
+@@ -64,6 +64,10 @@ page.addEventListener('click', onClick);
+ page.addEventListener('scroll', () => closeMenu(false));
+ addEventListener('keydown', onMenuKey, true); // capture: the menu gets arrows and Enter before the block does
+ addEventListener('mousedown', (e) => !menu.hidden && !menu.contains(e.target as Node) && closeMenu(false));
++page.addEventListener('mousedown', onPickDown);
++addEventListener('mousemove', onPickDrag);
++addEventListener('mouseup', () => (dragFrom = null));
++addEventListener('keydown', onPickedKey);
+ // Tab out of the menu closes it. No relatedTarget means the window lost focus: keep the menu for when the user comes back.
+ menu.addEventListener('focusout', (e) => e.relatedTarget && !menu.contains(e.relatedTarget as Node) && closeMenu(false));
+ 
+@@ -111,6 +115,7 @@ function flush(): void {
+ // ---- view ----
+ 
+ function render(caret?: Caret): void {
++  picked = null; // the highlighted lines are rebuilt below without it
+   if (!rows.some(visible)) rows.push(toRow(''));
+   page.replaceChildren(...rows.filter(visible).map(blockEl));
+   if (caret) place(caret);
+@@ -302,6 +307,14 @@ function onKey(e: KeyboardEvent): void {
+     rows.splice(rows.indexOf(next), 1);
+     render({ id: r.id, offset: start });
+     save();
++  } else if (e.shiftKey && ((e.key === 'ArrowUp' && start === 0) || (e.key === 'ArrowDown' && end === r.text.length))) {
++    // Shift+Arrow past the text selects whole lines.
++    e.preventDefault();
++    pick(r.id, (neighbor(r, e.key === 'ArrowUp' ? -1 : 1) ?? r).id);
++  } else if ((e.ctrlKey || e.metaKey) && e.key === 'a' && start === 0 && end === r.text.length) {
++    // Ctrl+A with the whole line already selected selects every line.
++    e.preventDefault();
++    pickAll();
+   } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && onEdgeLine(edit, e.key === 'ArrowUp' ? 'top' : 'bottom')) {
+     const target = neighbor(r, e.key === 'ArrowUp' ? -1 : 1);
+     if (!target) return;
+@@ -358,6 +371,97 @@ function onClick(e: MouseEvent): void {
+   render({ id: blank.id, offset: 0 });
+ }
+ 
++// ---- line selection ----
++// A text selection cannot cross contenteditables, and each line is one. So a drag, Shift+Arrow or Shift+click
++// past a line selects whole lines instead, like Notion. Copy, cut, Backspace, Delete and typing act on them.
++
++let picked: { from: number; to: number } | null = null; // row ids: where the selection started and where it ends
++let dragFrom: number | null = null;
++
++function pickedRows(): Row[] {
++  if (!picked) return [];
++  const a = rows.findIndex((r) => r.id === picked!.from);
++  const b = rows.findIndex((r) => r.id === picked!.to);
++  return rows.slice(Math.min(a, b), Math.max(a, b) + 1).filter(visible);
++}
++
++function pick(from: number, to: number): void {
++  picked = { from, to };
++  (document.activeElement as HTMLElement | null)?.blur();
++  getSelection()?.removeAllRanges();
++  const ids = new Set(pickedRows().map((r) => r.id));
++  for (const b of page.children) b.classList.toggle('picked', ids.has(Number((b as HTMLElement).dataset.id)));
++}
++
++function pickAll(): void {
++  const all = rows.filter(visible);
++  pick(all[0].id, all[all.length - 1].id);
++}
++
++function unpick(): void {
++  picked = null;
++  for (const b of page.querySelectorAll('.picked')) b.classList.remove('picked');
++}
++
++/** The line at height y; above the first or below the last line counts as that line. */
++function blockAtY(y: number): HTMLElement {
++  const blocks = [...page.children] as HTMLElement[];
++  return blocks.find((b) => y < b.getBoundingClientRect().bottom) ?? blocks[blocks.length - 1];
++}
++
++function onPickDown(e: MouseEvent): void {
++  const was = picked;
++  const from = picked?.from ?? (focusedIndex() >= 0 ? rows[focusedIndex()].id : null);
++  unpick();
++  dragFrom = null;
++  if (e.button !== 0 || (e.target as Element).closest('input, button')) return;
++  const at = rowOf(blockAtY(e.clientY))!.id;
++  if (e.shiftKey && from !== null && (was || from !== at)) {
++    e.preventDefault(); // keep the caret out of the clicked line
++    return pick(from, at);
++  }
++  dragFrom = at;
++}
++
++function onPickDrag(e: MouseEvent): void {
++  if (dragFrom === null) return;
++  if (!(e.buttons & 1)) return void (dragFrom = null);
++  const at = rowOf(blockAtY(e.clientY))!.id;
++  if (picked || at !== dragFrom) pick(dragFrom, at);
++}
++
++function onPickedKey(e: KeyboardEvent): void {
++  if (!picked || !menu.hidden || e.defaultPrevented) return; // defaultPrevented: the line's own key handler just made the selection
++  const list = pickedRows();
++  const mod = e.ctrlKey || e.metaKey;
++  if (e.key === 'Escape') unpick();
++  else if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
++    const to = rows.find((r) => r.id === picked!.to)!;
++    pick(picked.from, (neighbor(to, e.key === 'ArrowUp' ? -1 : 1) ?? to).id);
++  } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') place({ id: list[0].id, offset: 0 });
++  else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') place({ id: list[list.length - 1].id, offset: 'end' });
++  else if (e.key === 'Backspace' || e.key === 'Delete') removePicked();
++  else if (mod && e.key === 'a') pickAll();
++  else if (mod && (e.key === 'c' || e.key === 'x')) {
++    void navigator.clipboard.writeText(list.map(formatBlock).join('\n')); // markdown, so a paste here gives the same lines back
++    if (e.key === 'x') removePicked();
++  } else if (e.key.length === 1 && !mod && !e.altKey) return removePicked(); // no preventDefault: the key types into the empty line
++  else return;
++  e.preventDefault();
++  if (!document.activeElement?.closest('.edit')) return;
++  unpick(); // an arrow moved the caret back into a line
++}
++
++/** Replaces the selected lines with one empty line and puts the caret there. */
++function removePicked(): void {
++  const list = pickedRows();
++  const blank = toRow('');
++  rows.splice(rows.indexOf(list[0]), 0, blank);
++  rows = rows.filter((r) => !list.includes(r));
++  render({ id: blank.id, offset: 0 });
++  save();
++}
++
+ // ---- reminder panel (typed @ or the clock button) ----
+ // A typed field, presets with their day, the next 3 weeks, time chips and an hour picker.
+ // Every pick sets the reminder and closes the panel. Spec: .scratch/duski-todo/spec.md
+diff --git a/static/todo.css b/static/todo.css
+index dc9bfe0..407470f 100644
+--- a/static/todo.css
++++ b/static/todo.css
+@@ -21,6 +21,8 @@ body.notebook header { display: flex; align-items: center; gap: 6px; padding: 8p
+ .h3 .edit { font-size: 17px; font-weight: 600; }
+ .block:first-child { margin-top: 0; }
+ 
++.block.picked { background: var(--accent-soft); border-radius: 4px; }
++
+ .check { flex: none; width: 16px; height: 16px; margin: 6px 0 0; accent-color: var(--accent); cursor: pointer; }
+ .todo.done .edit { text-decoration: line-through; color: var(--muted); }
+ 

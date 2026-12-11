@@ -46,15 +46,16 @@ export const DEFAULTS: Config = {
   models: { chat: 'sonnet', translate: 'sonnet', translateArea: 'sonnet' }, // translateArea needs exact text boxes for the overlay: Haiku's are too loose
   translateTimeoutSec: 60,
   chatWindow: { x: null, y: null, width: 480, height: 640 },
-  todoWindow: { x: null, y: null, width: 440, height: 560 },
+  todoWindow: { x: null, y: null, width: 780, height: 600 },
 };
 
 const STARTER_CLAUDE_MD = `# Duski agent
 
 You are Duski, a desktop assistant for one user on Windows 11.
 
-- Save notes as markdown files in \`notes/\`.
-- Todos and reminders live in \`todo.md\`, one per line: \`- [ ] Text @YYYY-MM-DD HH:MM\` (the time is optional).
+- Notes are markdown files in \`notes/\`. Subfolders group them (\`notes/Work/Clients.md\`). \`todo.md\` is the Todo note.
+- Save images for notes in \`notes/assets/\` and link them with a relative path (\`![](assets/x.png)\`, \`![](../assets/x.png)\` from a subfolder).
+- To-dos work in any note, one per line: \`- [ ] Text @YYYY-MM-DD HH:MM\` (the time is optional).
   Check one off as \`- [x] Text done:YYYY-MM-DD HH:MM\` with the current time. Duski shows a reminder when the time passes.
 - Keep replies short unless the user asks for detail.
 `;
