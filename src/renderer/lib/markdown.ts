@@ -3,7 +3,23 @@ import { Marked } from 'marked';
 
 /** Markdown for Ask and Chat replies: ```mermaid and ```svg blocks become diagrams. A click opens the viewer. */
 
-type Diagram = { lang: 'mermaid' | 'svg'; src: string; svg?: string; error?: string; started?: boolean };
+type Diagram = { lang: 'mermaid' | 'svg'; src: string; svg?: string; legend?: string; error?: string; started?: boolean };
+
+// Report-builder style: each unmarked flowchart box is filled by the words in its label; unmatched boxes are steps.
+const KINDS: [string, RegExp][] = [
+  ['kstore', /\b(db|dbs|database|databases|sql|postgres|mysql|redis|cache|caches|cached|store|stores|storage|table|tables|index|indexes|log|logs|wal|files?|bucket|s3|disk|warehouse|lake|replicas?|shards?|snapshots?|blob)\b/i],
+  ['kmsg', /\b(queues?|topics?|kafka|streams?|events?|bus|broker|pub\/sub|outbox|messages?|webhooks?|cdc|notifications?)\b/i],
+  ['kwho', /\b(users?|clients?|browsers?|app|apps|caller|callers|mobile|phone|customers?|drivers?|riders?|human|reviewers?|frontend|viewers?|players?)\b/i],
+  ['kai', /\b(llms?|models?|agents?|embeddings?|vectors?|gpus?|prompts?|tokens?|rag|rerank|reranker|retriever|judge|inference|claude)\b/i],
+];
+// Class name -> fill color variable (static/style.css) and legend text.
+const KEY: Record<string, [string, string]> = {
+  kstep: ['--k-step', 'Services and steps'], kstore: ['--k-store', 'Storage'], kmsg: ['--k-msg', 'Queues and events'],
+  kwho: ['--k-who', 'Users and clients'], kai: ['--k-ai', 'AI models'],
+  now: ['--nowmid', 'Look here'], bad: ['--badmid', 'Broken'], good: ['--goodmid', 'Fixed'],
+};
+const MARKS = ['now', 'bad', 'good'];
+const css = (v: string) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 const diagrams: Diagram[] = [];
 const ids = new Map<string, number>(); // lang + source -> index in diagrams, so a re-render reuses the result
@@ -49,7 +65,7 @@ function fill(fig: HTMLElement, d: Diagram): void {
   fig.classList.toggle('pending', !d.svg && !d.error);
   fig.classList.toggle('failed', !!d.error);
   if (d.svg) {
-    fig.innerHTML = d.svg;
+    fig.innerHTML = d.svg + (d.legend ?? '');
     fig.tabIndex = 0;
     fig.role = 'button';
     fig.title = 'Click to enlarge';
@@ -86,7 +102,19 @@ async function renderMermaid(d: Diagram, id: number): Promise<void> {
   d.started = true;
   const job = queue.then(async () => {
     const m = await loadMermaid();
-    const { svg } = await m.render(`duski-mmd-${id}`, d.src);
+    initMermaid(m);
+    let src = d.src;
+    if (/^\s*(flowchart|graph)\b/.test(src)) {
+      const ink = css('--text');
+      const plain = src + MARKS.map((k) => `\nclassDef ${k} fill:${css(KEY[k][0])},color:${ink}`).join('');
+      const k = kinds(src, ink);
+      const marks = MARKS.filter((x) => new RegExp(`:::${x}\\b`).test(src));
+      // The kind colors are extra: if they break a diagram, draw it without them.
+      const full = (await m.parse(plain + k.defs, { suppressErrors: true })) !== false;
+      src = full ? plain + k.defs : plain;
+      d.legend = legend([...(full ? k.used : []), ...marks]);
+    }
+    const { svg } = await m.render(`duski-mmd-${id}`, src);
     d.svg = DOMPurify.sanitize(svg);
   });
   queue = job.catch(() => {});
@@ -104,17 +132,60 @@ function loadMermaid(): Promise<any> {
   mermaid ??= new Promise((resolve, reject) => {
     const s = document.createElement('script');
     s.src = '../dist/renderer/mermaid.min.js';
-    s.onload = () => {
-      const m = (globalThis as any).mermaid;
-      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-      // htmlLabels off: labels become SVG text, so DOMPurify keeps them and the viewer scales them.
-      m.initialize({ startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: dark ? 'redux-dark-color' : 'redux-color', look: 'neo', htmlLabels: false, flowchart: { htmlLabels: false }, fontFamily: 'Segoe UI, sans-serif' });
-      resolve(m);
-    };
+    // Mermaid measures label text, so it waits for Virgil or the boxes come out the wrong size.
+    s.onload = () => void document.fonts.load('16px Virgil').catch(() => {}).then(() => resolve((globalThis as any).mermaid));
     s.onerror = () => reject(new Error('Mermaid did not load'));
     document.head.append(s);
   });
   return mermaid;
+}
+
+/** Hand-drawn look in the current scheme's colors, read again per diagram so a theme switch applies to new ones. */
+function initMermaid(m: any): void {
+  const [bg, panel, line, text, muted] = ['--bg', '--panel', '--line', '--text', '--muted'].map(css);
+  // htmlLabels off: labels become SVG text, so DOMPurify keeps them and the viewer scales them.
+  m.initialize({
+    startOnLoad: false, securityLevel: 'strict', suppressErrorRendering: true, theme: 'base', look: 'handDrawn', handDrawnSeed: 3,
+    htmlLabels: false, flowchart: { htmlLabels: false, curve: 'basis' }, fontFamily: 'Virgil, Segoe UI, sans-serif',
+    themeVariables: {
+      background: bg, primaryColor: panel, primaryTextColor: text, primaryBorderColor: muted, lineColor: muted, textColor: text, fontSize: '16px',
+      clusterBkg: panel, clusterBorder: line, edgeLabelBackground: bg,
+      actorBkg: css('--k-step'), actorBorder: muted, actorTextColor: text, signalColor: text, signalTextColor: text,
+      noteBkgColor: panel, noteTextColor: text, noteBorderColor: line, labelBoxBkgColor: panel, labelTextColor: text, loopTextColor: text,
+    },
+  });
+}
+
+/** One classDef + class line per kind for the flowchart's unmarked boxes, and the kinds it uses. */
+function kinds(src: string, ink: string): { defs: string; used: string[] } {
+  const groups: Record<string, string[]> = { kstep: [], kstore: [], kmsg: [], kwho: [], kai: [] };
+  const seen = new Set<string>();
+  const marked = new Set<string>();
+  const re = /(?:^|[\s>|&])([A-Za-z_]\w*)\s*(\[\[|\[\(|\(\[|\(\(|\{\{|\[|\(|>)\s*"?([^\])}"\n]*)"?\s*(?:\]\]|\)\]|\]\)|\)\)|\}\}|\]|\))(:::)?/g;
+  for (const line of src.split('\n')) {
+    if (/^\s*(subgraph|classDef|class|style|linkStyle|click|direction)\b/.test(line)) continue;
+    for (const [, id, , label, mark] of line.matchAll(re)) {
+      if (mark) marked.add(id);
+      if (seen.has(id) || /^(end|flowchart|graph|subgraph)$/.test(id)) continue;
+      seen.add(id);
+      groups[KINDS.find(([, r]) => r.test(label))?.[0] ?? 'kstep'].push(id);
+    }
+  }
+  let defs = '';
+  const used: string[] = [];
+  for (const [k, all] of Object.entries(groups)) {
+    const list = all.filter((x) => !marked.has(x));
+    if (!list.length) continue;
+    // Hex only: Mermaid style lines split on commas. No stroke: in the hand-drawn look a stroke turns the hatched fill solid.
+    defs += `\nclassDef ${k} fill:${css(KEY[k][0])},color:${ink}\nclass ${list.join(',')} ${k}`;
+    used.push(k);
+  }
+  return { defs, used };
+}
+
+function legend(keys: string[]): string {
+  if (!keys.length) return '';
+  return `<ul class="legend" aria-label="Diagram colors">${keys.map((k) => `<li><i style="background:var(${KEY[k][0]})"></i>${KEY[k][1]}</li>`).join('')}</ul>`;
 }
 
 function enlarge(fig: HTMLElement): void {

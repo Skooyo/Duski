@@ -1,3 +1,4 @@
+@font-face { font-family: Virgil; src: url(fonts/Virgil.woff2) format('woff2'); font-display: swap; }
 :root {
   --bg: #16181d;
   --panel: #1f2229;
@@ -7,6 +8,9 @@
   --accent: #5f7ae0;
   --accent-soft: rgba(95, 122, 224, 0.18);
   --error: #e0605f;
+  /* Diagram box fills (Excalidraw pastels): by kind of box, then the :::now / :::bad / :::good markers */
+  --k-step: #21507a; --k-store: #6b5a17; --k-msg: #4b3a80; --k-who: #1b5e55; --k-ai: #7a2e57;
+  --nowmid: #7a3a26; --badmid: #7a2e27; --goodmid: #226540;
   color-scheme: dark;
   font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
 }
@@ -20,6 +24,8 @@
     --accent: #3d5bd0;
     --accent-soft: rgba(61, 91, 208, 0.12);
     --error: #c23b3a;
+    --k-step: #a5d8ff; --k-store: #ffec99; --k-msg: #d0bfff; --k-who: #96f2d7; --k-ai: #fcc2d7;
+    --nowmid: #ffc9a8; --badmid: #f4aaa2; --goodmid: #9fd9b6;
     color-scheme: light;
   }
 }
@@ -77,3 +83,6 @@ body.popup { background: var(--panel); border: 1px solid var(--line); overflow: 
 .diagram .note { margin: 0 0 4px; color: var(--muted); font-size: 12px; }
 .diagram summary { cursor: pointer; color: var(--muted); font-size: 12px; }
 .diagram pre { margin: 4px 0 0; white-space: pre-wrap; font: 12px/1.4 'Cascadia Code', Consolas, monospace; }
+.diagram .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
+.diagram .legend li { display: inline-flex; align-items: center; gap: 5px; }
+.diagram .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--muted); }
