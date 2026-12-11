@@ -8,7 +8,7 @@
 
 A radial pie menu for Windows. Press a hotkey to chat with Claude or translate anything on your screen.
 
-<img src="demo/duski-demo.gif" alt="Duski demo: the pie menu opens at the cursor, then Translate area paints the English over a Japanese sign, Ask about area explains a TypeError with a diagram, and Chat answers from the todo list" width="720" />
+<img src="demo/duski-demo.gif" alt="Duski tour: the pie menu opens at the cursor, Translate area paints the English over a Japanese sign, Ask about area explains a TypeError with a hand-drawn diagram, Notes /explain adds an answer with a diagram, the Todo note gathers reminders from every note, and Chat answers what is due today" width="720" />
 
 </div>
 
@@ -19,7 +19,7 @@ Duski runs in the system tray. Press **Ctrl+Shift+Space**, and a pie menu opens 
 | `1` | **Chat** | Opens a chat with a Claude agent that can use tools (files, shell, web). |
 | `2` | **Translate text** | Translates the text you selected to English, in a popup next to the cursor. |
 | `3` | **Translate area** | Lets you drag a box on the screen (like Lightshot) and translates the text in it. |
-| `4` | **Todo** | Opens a notebook over `todo.md` in the agent folder. Type `[] ` for a to-do and `@` for a reminder. Duski shows a toast when a reminder is due. |
+| `4` | **Notes** | Opens your notes: `todo.md` and every markdown file in `notes/`, grouped by folder. Type `[] ` for a to-do, `@` for a reminder and `/` to ask Duski. Duski shows a toast when a reminder is due. |
 | `5` | **Ask about text** | Asks Duski about the selected text: fix grammar, shorter, more formal, more casual, explain, or your own question. |
 | `6` | **Ask about area** | Drag a box and ask about it: what is this, explain this error, extract the text, summarize, or your own question. |
 
@@ -33,14 +33,16 @@ Duski is an Electron + TypeScript app. All AI work goes through the [Claude Code
 - **Chat** and **Ask** replies use an ADHD-friendly structure in ASD-STE100 Simplified Technical English. The prompt is `REPLY_STYLE_ARGS` in `src/main/claude.ts`. Rewrites, translations, and extracted text keep the tone you ask for.
 - **Translate text** sends Ctrl+C to the active app, reads the clipboard, and then restores your old clipboard.
 - **Translate area** takes a screenshot, crops your box to a PNG, and lets Claude read the image. No OCR library is needed. Claude returns each text block with its position, and Duski paints the English over the original text (like Google Lens), in colors sampled from the screenshot. The popup shows the same text. Closing the popup removes the overlay. `translateArea` needs a model with exact text positions: Sonnet works well, Haiku's boxes are too loose.
-- **Explain mode:** when you ask Duski to explain something in Chat or Ask, it starts with one plain sentence. When the idea has structure (a process, the parts of a system, cause and effect), it adds a Mermaid or SVG diagram, then a short breakdown and the key terms. Click a diagram to open it in the viewer window: scroll to zoom, drag to pan, double-click to reset. Add "no diagram" to your question to turn the diagram off.
-- **Todo reminders:** type `@` in a to-do, or click its clock or chip, to open the reminder panel. Type a time such as `fri 3pm`, `in 2h` or `25/12 10am`, or pick a preset, a day from the next 3 weeks, and a time. The chip is green for today, amber for tomorrow, and red when the reminder is overdue.
+- **Explain mode:** when you ask Duski to explain something in Chat or Ask, it starts with one plain sentence. When the idea has structure (a process, the parts of a system, cause and effect), it adds a hand-drawn diagram (boxes colored by kind, with a legend), then a short breakdown and the key terms. Click a diagram to open it in the viewer window: scroll to zoom, drag to pan, double-click to reset. Add "no diagram" to your question to turn the diagram off.
+- **Reminders:** type `@` in a to-do in any note, or click its clock or chip, to open the reminder panel. Type a time such as `fri 3pm`, `in 2h` or `25/12 10am`, or pick a preset, a day from the next 3 weeks, and a time. The chip is green for today, amber for tomorrow, and red when the reminder is overdue. When the time comes, a toast opens that note at that line.
+- **Notes** are plain markdown files, so the chat agent and any editor can read and change them. Duski picks up outside edits live. The editor shows markdown as you write it, like Obsidian: headings, lists, bold, links, code blocks, quotes, and images you paste or drop (saved in `notes/assets/`). Search the sidebar or press `Ctrl+P` to jump to a note, and `Ctrl+\` to hide the sidebar. Pop a note out into its own small window, or click **Chat about this note** to open Chat with the note attached. The Todo note also lists open to-dos with reminders from your other notes. **Note helper**, right under Todo, shows every format with what to type, on a practice page that is never saved.
+- **Slash commands:** type `/` in a note for Explain, Diagram, Summarize, Fix grammar or Ask. Duski reads the selection or the current block and writes its answer into a draft. Nothing goes into the file until you click Keep.
 
 ```
-src/main/        tray, hotkey, pie, popup, chat, region capture, claude runner
+src/main/        tray, hotkey, pie, popup, chat, notes, region capture, claude runner
 src/main/actions one file per pie slice
-src/renderer/    UI for the pie, popup, region overlay, and chat
-static/          HTML and CSS
+src/renderer/    UI for the pie, popup, region overlay, chat, and notes (CodeMirror)
+static/          HTML, CSS and fonts
 ```
 
 ## Setup
@@ -60,7 +62,7 @@ npm install
 npm run dist
 ```
 
-Run `release\Duski-Setup-<version>.exe`, for example `Duski-Setup-0.1.1.exe`. It asks for the install folder, so you can install Duski on any drive. It installs for your user only, with no admin rights. It adds a Start menu shortcut and a desktop shortcut.
+Run `release\Duski-Setup-<version>.exe`, for example `Duski-Setup-0.1.3.exe`. It asks for the install folder, so you can install Duski on any drive. It installs for your user only, with no admin rights. It adds a Start menu shortcut and a desktop shortcut.
 
 > [!NOTE]
 > The installer has no code signature, so Windows SmartScreen shows a warning. Click **More info → Run anyway**.
