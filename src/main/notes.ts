@@ -6,6 +6,7 @@ import { formatBlock, parseBlock, stamp, toDate, type TodoBlock } from '../share
 import { attachToChat } from './chat';
 import { lastLines, REPLY_STYLE_ARGS, runClaude, type ClaudeRun } from './claude';
 import { AGENT_HOME, getConfig } from './config';
+import { lessonFile, lessonUrl } from './lesson';
 import { savedWindow } from './saved-window';
 import { appIcon, toast } from './tray';
 
@@ -108,6 +109,11 @@ export function initNotes(): void {
     }
   });
   ipcMain.handle('notes:image', (_e, id: unknown, src: unknown) => image(id, src));
+  ipcMain.handle('notes:lesson', (_e, id: unknown, src: unknown) => lesson(id, src)?.url ?? null);
+  ipcMain.on('notes:open-lesson', (_e, id: unknown, src: unknown) => {
+    const hit = lesson(id, src);
+    if (hit) void shell.openPath(hit.file);
+  });
   ipcMain.on('notes:pin', (e, on: unknown) => BrowserWindow.fromWebContents(e.sender)?.setAlwaysOnTop(!!on));
   ipcMain.on('notes:popout', (_e, id: unknown) => known(id) && popout(id));
   ipcMain.on('notes:open-file', (_e, id: unknown) => known(id) && void shell.openPath(fileOf(id)));
@@ -375,8 +381,8 @@ function search(query: string): SearchHit[] {
   return hits;
 }
 
-/** An image link in a note → data: URL. Only image files inside the agent folder; never a URL with a scheme (no remote content). */
-async function image(id: unknown, src: unknown): Promise<string | null> {
+/** A link target in a note → the file it means. Only a plain relative path inside the agent folder; never a URL with a scheme (no remote content). */
+function linkedFile(id: unknown, src: unknown): string | null {
   if (!known(id) || typeof src !== 'string') return null;
   let rel: string;
   try {
@@ -387,13 +393,29 @@ async function image(id: unknown, src: unknown): Promise<string | null> {
   if (/^[a-z][a-z0-9+.-]*:/i.test(rel)) return null; // http:, file:, data:, and C:\ too
   const file = path.resolve(path.dirname(fileOf(id)), rel);
   const inside = path.relative(AGENT_HOME, file);
-  const type = IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
-  if (!inside || inside.startsWith('..') || path.isAbsolute(inside) || !type) return null;
+  return !inside || inside.startsWith('..') || path.isAbsolute(inside) ? null : file;
+}
+
+/** An image link in a note → data: URL. Only image files inside the agent folder. */
+async function image(id: unknown, src: unknown): Promise<string | null> {
+  const file = linkedFile(id, src);
+  const type = file && IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
+  if (!file || !type) return null;
   try {
     return `data:image/${type};base64,${(await fs.promises.readFile(file)).toString('base64')}`;
   } catch {
     return null;
   }
+}
+
+/** A lesson link in a note → its duski-lesson:// URL and its file. Only an existing .html file under notes/assets/. */
+function lesson(id: unknown, src: unknown): { url: string; file: string } | null {
+  const file = linkedFile(id, src);
+  const rel = file && path.relative(ASSETS_DIR, file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || !/\.html$/i.test(rel)) return null;
+  const url = lessonUrl(rel);
+  const hit = lessonFile(url, NOTES_DIR);
+  return hit && { url, file: hit.file };
 }
 
 /** A slash command: runs claude on the text and streams the whole reply so far to the sender. */

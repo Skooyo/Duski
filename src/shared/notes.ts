@@ -32,6 +32,10 @@
  *                                                   'notes/assets/x.png' for todo.md).
  * - invoke 'notes:image' (id, src)                → a data: URL for an image link in that note, or null. Only files
  *                                                   inside the agent folder are served.
+ * - invoke 'notes:lesson' (id, src)               → the duski-lesson:// URL of an interactive lesson linked as an image whose
+ *                                                   target ends in .html, or null when the file is missing or not under
+ *                                                   notes/assets/. The note shows it in a sandboxed frame (src/main/lesson.ts).
+ * - send   'notes:open-lesson' (id, src)          → opens that lesson file in the default app (the browser).
  * - send   'notes:pin' (on)                       → the sender window stays on top.
  * - send   'notes:popout' (id)                    → opens the note in its own small window.
  * - send   'notes:open-file' (id)                 → opens the file in the default editor.

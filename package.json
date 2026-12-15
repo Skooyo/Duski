@@ -1,12 +1,13 @@
 {
   "name": "duski",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "main": "dist/main.js",
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
     "check": "node --no-warnings src/shared/todo.check.mts",
+    "check:lesson": "node build.mjs && esbuild src/main/lesson.check.ts --bundle --platform=node --format=cjs --external:electron --outfile=node_modules/.cache/duski/lesson.check.js --log-level=warning && electron node_modules/.cache/duski/lesson.check.js",
     "start": "node build.mjs && electron .",
     "dist": "node build.mjs && electron-builder --win nsis --publish never",
     "deploy": "node deploy.mjs",
@@ -40,6 +41,7 @@
     "electron": "^44.4.5",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.2",
+    "manim-web": "^0.42.0",
     "mermaid": "^12.3.0",
     "typescript": "^7.0.2"
   },

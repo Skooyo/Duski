@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Longest substring: the sliding window, step by step</title>
+<meta name="claude:search" content="An interactive lesson on LeetCode longest substring without repeating characters: basics, why the restart-every-time loop is slow, and a sliding window you can step through on your own text.">
+<style>
+/* VOICE everyday work explainer, casual, told in order
+   IDEA a field guide: each chapter is one stop with its picture beside it
+   PICTURE the hero diagram sums up the whole report; every chapter has its own visual
+   COLOUR white or near-black ground, ink, one blue for "look here", red only for broken, green only for fixed
+   TYPE Inter for everything, weight for contrast
+   LAYOUT text left and visual right above 900px; stacked, visual under its text, below */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111417);--ink:light-dark(#15181b,#e9edf0);--mut:light-dark(#5a636b,#9aa6af);--line:light-dark(#dde3e7,#2a3138);--panel:light-dark(#f3f6f8,#191e23);--blue:light-dark(#1f5fd6,#7aa7ff);--bad:light-dark(#c62828,#ff7b72);--badbg:light-dark(#fdeceb,#2d1614);--good:light-dark(#1b7f3b,#5fd38a);--goodbg:light-dark(#e8f5ec,#12271a);
+  /* Diagram box fills, Excalidraw's pastels: by kind of box, then the three markers */
+  --k-step:light-dark(#a5d8ff,#21507a);--k-store:light-dark(#ffec99,#6b5a17);--k-msg:light-dark(#d0bfff,#4b3a80);--k-who:light-dark(#96f2d7,#1b5e55);--k-ai:light-dark(#fcc2d7,#7a2e57);
+  --badmid:light-dark(#f4aaa2,#7a2e27);--goodmid:light-dark(#9fd9b6,#226540);--nowmid:light-dark(#ffc9a8,#7a3a26);
+  --sketch:Virgil,"Comic Sans MS",cursive}
+@font-face{font-family:Virgil;src:url(duski-lesson://lib/virgil.woff2) format("woff2");font-display:swap}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+img{max-width:100%;display:block;border:1px solid var(--line);border-radius:6px}
+code{font:14px/1.4 ui-monospace,Consolas,monospace;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+a{color:var(--blue)}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1160px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.08;letter-spacing:-.02em;font-weight:800;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.15;letter-spacing:-.015em;font-weight:750;margin:0 0 12px;text-wrap:balance}
+p{margin:0 0 12px;max-width:62ch}
+.lead{font-size:20px;line-height:1.5;max-width:52ch}
+.mut{color:var(--mut)}
+.hero{display:grid;gap:28px}
+.nav{display:flex;flex-wrap:wrap;gap:4px 20px;font-size:15px;padding:10px max(5vw,16px);border-block:1px solid var(--line);background:var(--bg)}
+.nav a{color:var(--ink);text-decoration:none;padding:6px 0}.nav a:hover{color:var(--blue)}
+@media(min-width:900px){.nav{position:sticky;top:0;z-index:3}}
+/* Words you'll see: jargon explained once, up front */
+.terms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:8px}
+.terms div{background:var(--panel);border-radius:6px;padding:12px 14px;font-size:15px}
+.terms b{display:block;font-size:16px}
+/* A chapter: number, heading that states the point, short text, its visual */
+.ch{display:grid;gap:20px 40px;padding-block:36px;border-top:1px solid var(--line)}
+@media(min-width:900px){.ch{grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:start}}
+.num{font-size:15px;font-weight:700;color:var(--blue);margin-bottom:6px}
+.say{border-left:4px solid var(--blue);background:var(--panel);padding:10px 14px;border-radius:0 6px 6px 0;margin:4px 0 12px;max-width:62ch}
+/* Visuals: every one is a <figure class="vis ..."> */
+.vis{margin:0;display:grid;gap:8px}
+.vis figcaption{font-size:14px;color:var(--mut)}
+/* Diagrams are Excalidraw-style: hand-drawn Mermaid, Virgil labels, boxes filled by kind.
+   They shrink to fit; one that would drop below 75% keeps a readable size and scrolls inside its box. */
+.mermaid{background:var(--panel);border-radius:6px;padding:16px 12px;overflow-x:auto;text-align:center;font:15px/1.4 var(--sketch);margin:0;white-space:pre;color:transparent;min-height:100px}
+.mermaid[data-done]{white-space:normal;color:inherit;min-height:0}
+.mermaid[title]{text-align:left;color:var(--mut);white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace}
+.mermaid>svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.mermaid svg text{font-family:var(--sketch)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0;list-style:none;font-size:13px;color:var(--mut)}
+.legend li{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:14px;border-radius:4px;border:1px solid var(--mut)}
+.pair{display:grid;gap:12px}
+@media(min-width:620px){.pair{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.side{display:grid;gap:8px;align-content:start}
+.tag{justify-self:start;font-size:13px;font-weight:700;padding:2px 10px;border-radius:12px}
+.tag.bad{background:var(--badbg);color:var(--bad)}.tag.good{background:var(--goodbg);color:var(--good)}
+.mock{background:var(--panel);border-radius:6px;padding:18px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px}
+.figs div{background:var(--panel);border-radius:6px;padding:14px}
+.figs b{display:block;font-size:clamp(28px,4vw,38px);line-height:1.1;font-weight:800;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mut)}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:0}
+.steps li{display:grid;grid-template-columns:2.2em minmax(0,1fr);gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.steps li::before{content:attr(data-n);font-weight:800;color:var(--blue)}
+.steps li.now::before{color:var(--bad)}
+.board{width:100%;border-collapse:collapse;font-size:15px}
+.board th,.board td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+.ok{color:var(--good);font-weight:700;white-space:nowrap}.no{color:var(--bad);font-weight:700;white-space:nowrap}
+.scroll{overflow-x:auto}
+details{margin-top:10px;font-size:15px}
+summary{cursor:pointer;color:var(--mut);font-weight:600;min-height:32px}
+.todo{counter-reset:t;list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.todo li{counter-increment:t;display:grid;grid-template-columns:2em minmax(0,1fr);gap:8px;background:var(--panel);border-radius:6px;padding:12px 14px}
+.todo li::before{content:counter(t);font-weight:800;color:var(--blue)}
+@media(max-width:600px){.lead{font-size:18px}.ch{padding-block:28px}}
+
+.pk{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 12px}
+.pk label{font-size:15px;display:grid;gap:2px}
+.pk input[type=text]{font:600 17px ui-monospace,Consolas,monospace;padding:8px 10px;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:min(100%,22ch)}
+.pk input[type=range]{width:min(100%,180px);min-height:32px}
+.cells{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 10px}
+.cell{width:2.5em;text-align:center;border:2px solid var(--line);border-radius:8px;padding:2px 0;font:700 18px/1.3 ui-monospace,Consolas,monospace;background:var(--bg)}
+.cell small{display:block;font:12px/1.3 Inter,sans-serif;color:var(--mut);font-weight:500}
+.cell small.p{min-height:1.4em;color:var(--blue);font-weight:800}
+.cell.inw{background:var(--k-step);border-color:var(--blue)}
+.cell.cand{background:var(--nowmid);border-color:var(--mut)}
+.cell.dup{background:var(--badmid);border-color:var(--bad)}
+.cell.out{opacity:.4}
+.cell.best{box-shadow:0 0 0 3px var(--good)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.btn{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.btn.pri{background:var(--blue);color:var(--bg);border-color:var(--blue)}
+.btn:disabled{opacity:.45;cursor:default}
+.msg{background:var(--panel);border-left:4px solid var(--blue);border-radius:0 6px 6px 0;padding:10px 14px;min-height:3.4em;margin:0 0 10px;max-width:none}
+.code{background:var(--panel);border-radius:6px;padding:12px 0;margin:0;overflow-x:auto;font:14px/1.7 ui-monospace,Consolas,monospace}
+.code .ln{display:block;padding:0 14px;white-space:pre;border-left:4px solid transparent}
+.code .ln.on{background:var(--k-step);border-left-color:var(--blue)}
+.wide{display:grid;gap:20px;padding-block:36px;border-top:1px solid var(--line)}
+.pre{background:var(--panel);border-radius:6px;padding:12px 14px;margin:0;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;white-space:pre}
+#introc{aspect-ratio:11/3;border-radius:6px;overflow:hidden;background:var(--panel)}
+#introc canvas{display:block;width:100%!important;height:100%!important}
+.two{display:grid;gap:16px}
+@media(min-width:900px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap hero">
+  <div>
+    <h1>Keep a window over the text, and only ever move it forward</h1>
+    <p class="lead">Your loop starts over at every position, so it re-reads the same letters again and again. A sliding window reads each letter once, and you can step through it below on your own text.</p>
+  </div>
+  <figure class="vis" id="intro" hidden>
+    <div id="introc" role="img" aria-label="A window of 3 letters sliding over the letters a b c a b c b b"></div>
+    <figcaption>A window of 3 letters slides over <code>abcabcbb</code>. At each stop, no letter repeats inside it.</figcaption>
+  </figure>
+  <figure class="vis">
+    <pre class="mermaid">flowchart LR
+  A[Move right end]:::now --> B[Repeat in window?]
+  B -->|no| C[Record the length]
+  B -->|yes| D[Move left end]
+  D --> B</pre>
+    <figcaption>The whole algorithm. The right end only moves forward, and so does the left end.</figcaption>
+    <ul class="legend" aria-label="Diagram colors"><li><i style="background:var(--k-step)"></i>Steps</li><li><i style="background:var(--nowmid)"></i>Start here</li></ul>
+  </figure>
+</div></header>
+<nav class="nav" aria-label="Chapters"><a href="#words">Words you'll see</a><a href="#c1">1. Basics</a><a href="#c2">2. Why yours is slow</a><a href="#c3">3. Try the window</a><a href="#c4">4. The code</a><a href="#c5">5. Your turn</a></nav>
+<main class="band" style="padding-top:8px"><div class="wrap">
+  <section id="words" style="padding-block:24px">
+    <h2>Words you'll see</h2>
+    <div class="terms">
+      <div><b>String</b>Text, like <code>"abc"</code>. Python sees it as a row of characters.</div>
+      <div><b>Index</b>The position of a character. The first one is 0, not 1.</div>
+      <div><b>Substring</b>A piece of the string with no gaps. <code>"bca"</code> is one of <code>"abcabc"</code>. <code>"ac"</code> is not.</div>
+      <div><b>Window</b>The piece of the string between two marks. It is the substring we are checking right now.</div>
+      <div><b>Pointer</b>A number that marks an index. We use two: <code>left</code> and <code>right</code>.</div>
+      <div><b>Set</b>A bag that holds each item once. Asking "is x in the bag?" is fast.</div>
+      <div><b>O(n)</b>The work grows in step with the text length n. Twice the text means twice the work.</div>
+    </div>
+  </section>
+
+  <section class="ch" id="c1">
+    <div>
+      <div class="num">1</div>
+      <h2>A substring is a piece with no gaps, and the task is to find the longest one with no repeats</h2>
+      <p>Each character has an <b>index</b> (its position), and the first index is 0. A <b>substring</b> (a gap-free piece) runs from one index to another.</p>
+      <p>In <code>"abcabcbb"</code>, the piece <code>"abc"</code> has no repeated letter and is 3 long. That is the answer, since no longer piece avoids a repeat.</p>
+      <p class="say">Try it: move the two sliders. The page tells you if the piece you picked has any repeat.</p>
+    </div>
+    <figure class="vis">
+      <div class="pk">
+        <label>From index <input type="range" id="pf" min="0" max="7" value="0" aria-label="From index"></label>
+        <label>To index <input type="range" id="pt" min="0" max="7" value="2" aria-label="To index"></label>
+      </div>
+      <div class="cells" id="pcells" role="img" aria-label="The string abcabcbb with a picked piece"></div>
+      <p class="msg" id="pmsg" aria-live="polite"></p>
+      <figcaption>Blue boxes are your piece. Try from 0 to 3: the second <code>a</code> breaks it.</figcaption>
+    </figure>
+  </section>
+
+  <section class="ch" id="c2">
+    <div>
+      <div class="num">2</div>
+      <h2>Your loop restarts at every position, so it reads the same letters many times</h2>
+      <p>For <code>"abcabcbb"</code>, start 0 reads <code>a b c</code> and stops at the second <code>a</code>. Then start 1 reads <code>b c a</code>, and 2 of those 3 letters are the same ones it just read.</p>
+      <p>A sliding window keeps what it already knows. When it meets a repeat, it drops letters from the left until the repeat is gone, and it never goes back.</p>
+      <details><summary>For engineers</summary><p>With the <code>break</code> added, each restart stops at its first repeat, so your cost is about n times the run length, and <code>x in list</code> scans the list too. The window with a set does about 2n steps in total, since each index enters and leaves the window once.</p></details>
+    </div>
+    <figure class="vis">
+      <div class="pair">
+        <div class="side"><span class="tag bad">Your way</span><pre class="mermaid">flowchart TD
+  A[Pick a start]:::bad --> B[Scan right to a repeat]:::bad
+  B --> C[Forget everything]:::bad
+  C --> A</pre></div>
+        <div class="side"><span class="tag good">Sliding window</span><pre class="mermaid">flowchart TD
+  A[Move right end]:::good --> B[Repeat? Move left end]:::good
+  B --> C[Keep what you know]:::good
+  C --> A</pre></div>
+      </div>
+      <figcaption>Your way forgets the window after every start. The sliding window keeps it.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wide" id="c3">
+    <div>
+      <div class="num" style="font-size:15px;font-weight:700;color:var(--blue)">3</div>
+      <h2>Step through the window on your own text</h2>
+      <p>Type any text (up to 30 characters). Press <b>Next</b> and watch the code line light up. <b>L</b> is the left pointer and <b>R</b> is the right pointer. The green ring marks the best piece so far.</p>
+    </div>
+    <figure class="vis">
+      <div class="pk">
+        <label>Text <input type="text" id="txt" maxlength="30" value="abcabcbb" autocomplete="off" spellcheck="false"></label>
+        <div class="btns" style="margin:0" role="group" aria-label="Examples">
+          <button class="btn" data-ex="abcabcbb">abcabcbb</button>
+          <button class="btn" data-ex="pwwkew">pwwkew</button>
+          <button class="btn" data-ex="abba">abba</button>
+          <button class="btn" data-ex="bbbbb">bbbbb</button>
+        </div>
+      </div>
+      <div class="cells" id="cells" role="img" aria-label="The text with the window"></div>
+      <p class="msg" id="msg" aria-live="polite"></p>
+      <div class="btns">
+        <button class="btn" id="back">← Back</button>
+        <button class="btn pri" id="next">Next →</button>
+        <button class="btn" id="play">▶ Play</button>
+        <button class="btn" id="reset">Reset</button>
+      </div>
+      <div class="figs"><div><b id="sBest">0</b><span>best length so far</span></div><div><b id="sWin">""</b><span>window now</span></div><div><b id="sStep">0/0</b><span>step</span></div></div>
+      <pre class="code" id="code" aria-label="The algorithm"></pre>
+      <p class="mut" id="cmp" style="margin:0;max-width:none"></p>
+      <figcaption>The last line compares the work of your way with the window on this exact text.</figcaption>
+    </figure>
+  </section>
+
+  <section class="ch" id="c4">
+    <div>
+      <div class="num">4</div>
+      <h2>The code is your idea, with one set instead of many lists</h2>
+      <p>You kept one list per start. Here one <b>set</b> (a bag of the window's letters) is enough, because the window only ever changes at its two ends.</p>
+      <p>Same checks as your code, in the same spirit: loop over the letters, and ask if the letter is already in. The new part is that a repeat shrinks the window from the left, not the whole attempt.</p>
+      <details><summary>Optional: the jump version</summary><p>Store the last index of each letter in a dict. On a repeat, jump <code>left</code> straight to just after it, with no <code>while</code> loop. Learn the set version first.</p>
+<pre class="pre">def lengthOfLongestSubstring(s):
+    last = {}
+    left = best = 0
+    for right, ch in enumerate(s):
+        if ch in last and last[ch] >= left:
+            left = last[ch] + 1
+        last[ch] = right
+        best = max(best, right - left + 1)
+    return best</pre></details>
+    </div>
+    <figure class="vis">
+<pre class="pre">class Solution:
+    def lengthOfLongestSubstring(self, s: str) -> int:
+        window = set()
+        left = 0
+        best = 0
+        for right in range(len(s)):
+            while s[right] in window:
+                window.remove(s[left])
+                left += 1
+            window.add(s[right])
+            best = max(best, right - left + 1)
+        return best</pre>
+      <figcaption>Empty string works with no special case: the loop does nothing and <code>best</code> stays 0.</figcaption>
+    </figure>
+  </section>
+
+  <section class="ch" id="c5">
+    <div>
+      <div class="num">5</div>
+      <h2>Check it on 6 inputs, then try to write it from memory</h2>
+      <p>Run these in LeetCode or type each one into the stepper above. Every answer should match.</p>
+      <p class="say">The test that catches most mistakes is <code>abba</code>. The window must shrink twice in a row.</p>
+    </div>
+    <figure class="vis">
+      <div class="scroll"><table class="board"><thead><tr><th>Input</th><th>Answer</th><th>Best piece</th></tr></thead><tbody>
+        <tr><td><code>abcabcbb</code></td><td>3</td><td><code>abc</code></td></tr>
+        <tr><td><code>bbbbb</code></td><td>1</td><td><code>b</code></td></tr>
+        <tr><td><code>pwwkew</code></td><td>3</td><td><code>wke</code></td></tr>
+        <tr><td><code>abba</code></td><td>2</td><td><code>ab</code> or <code>ba</code></td></tr>
+        <tr><td>one space</td><td>1</td><td><code> </code></td></tr>
+        <tr><td>empty string</td><td>0</td><td>none</td></tr>
+      </tbody></table></div>
+      <ol class="todo"><li><span>Press Play on <code>abba</code> and watch the left pointer move twice in a row.</span></li><li><span>Close this page and write the loop from memory. Peek only at the 4 lines you forget.</span></li><li><span>Submit it on LeetCode.</span></li></ol>
+    </figure>
+  </section>
+</div></main>
+<script>
+{
+const $=id=>document.getElementById(id),show=c=>c===" "?"␣":c,esc=s=>s.replace(/[&<>]/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[m]));
+const cellHtml=(c,i,cls,p="")=>`<div class="cell ${cls}"><small>${i}</small>${esc(show(c))}<small class="p">${p}</small></div>`;
+
+// Chapter 1: pick a piece
+const S0="abcabcbb";
+function pick(){
+  let a=+$("pf").value,b=+$("pt").value;if(a>b)[a,b]=[b,a];
+  const piece=S0.slice(a,b+1),ok=new Set(piece).size===piece.length;
+  $("pcells").innerHTML=[...S0].map((c,i)=>cellHtml(c,i,i>=a&&i<=b?"inw":"")).join("");
+  $("pmsg").innerHTML=`Piece: <b><code>"${esc(piece)}"</code></b>, length ${piece.length}. `+(ok?"No repeated letter. ✓ This is a valid piece.":"It has a repeated letter. ✗ This piece is not valid.");
+}
+$("pf").oninput=$("pt").oninput=pick;pick();
+
+// Chapter 3: the stepper
+const CODE=["def lengthOfLongestSubstring(s):","    window = set()","    left = 0","    best = 0","    for right in range(len(s)):","        while s[right] in window:","            window.remove(s[left])","            left += 1","        window.add(s[right])","        best = max(best, right - left + 1)","    return best"];
+$("code").innerHTML=CODE.map((t,i)=>`<span class="ln" data-i="${i}">${esc(t)}</span>`).join("");
+let s="",F=[],k=0,timer=null,stats={};
+function build(){
+  s=$("txt").value;F=[];let l=0,best=0,bl=0,br=-1,lm=0;
+  const P=(o)=>F.push(Object.assign({l,best,bl,br},o));
+  P({r:-1,wr:-1,lines:[1,2,3],msg:"Start: the window is empty, <code>left</code> is 0 and <code>best</code> is 0."});
+  for(let r=0;r<s.length;r++){
+    const c=s[r];
+    P({r,wr:r-1,cand:1,lines:[4],msg:`The right pointer moves to index ${r}: the letter <b>'${esc(show(c))}'</b>.`});
+    while(s.slice(l,r).includes(c)){
+      P({r,wr:r-1,cand:1,dup:s.indexOf(c,l),lines:[5],msg:`<b>'${esc(show(c))}'</b> is already in the window, so it's a repeat. We must shrink from the left.`});
+      const gone=s[l];l++;lm++;
+      P({r,wr:r-1,cand:1,lines:[6,7],msg:`Remove <b>'${esc(show(gone))}'</b> from the left. <code>left</code> moves to ${l}.`});
+    }
+    P({r,wr:r-1,cand:1,lines:[5],msg:`<b>'${esc(show(c))}'</b> is not in the window now, so there is no repeat.`});
+    if(r-l+1>best){best=r-l+1;bl=l;br=r}
+    P({r,wr:r,lines:[8,9],msg:`Add <b>'${esc(show(c))}'</b>. The window <code>"${esc(s.slice(l,r+1))}"</code> has length ${r-l+1}. <code>best</code> is ${best}.`});
+  }
+  P({r:s.length,wr:s.length-1,lines:[10],msg:s.length?`Done. The answer is <b>${best}</b>, from <code>"${esc(s.slice(bl,br+1))}"</code>.`:"Done. The text is empty, so the answer is <b>0</b>."});
+  let brute=0;
+  for(let a=0;a<s.length;a++){const seen=new Set();for(let i=a;i<s.length;i++){brute++;if(seen.has(s[i]))break;seen.add(s[i])}}
+  stats={brute,right:s.length,left:lm};
+  k=0;render();
+}
+function render(){
+  const f=F[k];
+  $("cells").innerHTML=[...s].map((c,i)=>{
+    let cls="";
+    if(f.cand&&i===f.r)cls=f.dup!==undefined?"dup":"cand";
+    else if(f.dup!==undefined&&i===f.dup)cls="dup";
+    else if(i>=f.l&&i<=f.wr)cls="inw";
+    else if(i<f.l)cls="out";
+    if(f.best>0&&i>=f.bl&&i<=f.br)cls+=" best";
+    const p=(i===f.l&&i<=f.r?"L":"")+(i===f.r?"R":"");
+    return cellHtml(c,i,cls,p);
+  }).join("")||'<span class="mut">Type some text above.</span>';
+  $("msg").innerHTML=f.msg;
+  document.querySelectorAll("#code .ln").forEach(e=>e.classList.toggle("on",f.lines.includes(+e.dataset.i)));
+  $("sBest").textContent=f.best;$("sWin").textContent='"'+s.slice(f.l,f.wr+1)+'"';$("sStep").textContent=`${k+1}/${F.length}`;
+  $("back").disabled=k===0;$("next").disabled=k===F.length-1;
+  $("cmp").innerHTML=`Same text: your way does <b>${stats.brute}</b> letter checks. The window does <b>${stats.right}</b> right moves and <b>${stats.left}</b> left moves, <b>${stats.right+stats.left}</b> in all.`;
+}
+function stop(){clearInterval(timer);timer=null;$("play").textContent="▶ Play"}
+$("next").onclick=()=>{if(k<F.length-1){k++;render()}};
+$("back").onclick=()=>{if(k>0){k--;render()}};
+$("reset").onclick=()=>{stop();k=0;render()};
+$("play").onclick=()=>{
+  if(timer)return stop();
+  if(k===F.length-1)k=0;
+  $("play").textContent="⏸ Pause";
+  timer=setInterval(()=>{if(k<F.length-1){k++;render()}else stop()},800);
+  render();
+};
+$("txt").oninput=()=>{stop();build()};
+document.querySelectorAll("[data-ex]").forEach(b=>b.onclick=()=>{stop();$("txt").value=b.dataset.ex;build()});
+build();
+}
+</script>
+<script src="duski-lesson://lib/mermaid.min.js"></script>
+<script>
+{
+// Diagrams in an Excalidraw style: Mermaid's hand-drawn look, Virgil labels, and box fills by kind,
+// all in the page's own colors and drawn again when the viewer switches theme.
+// In a flowchart, :::bad marks a broken step, :::good a fixed one, :::now where to look.
+// Every other box gets a fill from the words in its label (KINDS below); the hero legend explains them.
+const probe=document.createElement("i");probe.style.display="none";document.body.append(probe);
+// Mermaid style lines split on commas, so colors go in as #hex, never rgb().
+const col=v=>{probe.style.color=`var(${v})`;return "#"+getComputedStyle(probe).color.match(/\d+/g).slice(0,3).map(x=>(+x).toString(16).padStart(2,"0")).join("")};
+const KINDS=[
+ ["kstore",/\b(db|dbs|database|databases|sql|postgres|mysql|redis|cache|caches|cached|store|stores|storage|table|tables|index|indexes|log|logs|wal|files?|bucket|s3|disk|warehouse|lake|replicas?|shards?|snapshots?|blob)\b/i],
+ ["kmsg",/\b(queues?|topics?|kafka|streams?|events?|bus|broker|pub\/sub|outbox|messages?|webhooks?|cdc|notifications?)\b/i],
+ ["kwho",/\b(users?|clients?|browsers?|app|apps|caller|callers|mobile|phone|customers?|drivers?|riders?|human|reviewers?|frontend|viewers?|players?)\b/i],
+ ["kai",/\b(llms?|models?|agents?|embeddings?|vectors?|gpus?|prompts?|tokens?|rag|rerank|reranker|retriever|judge|inference)\b/i]];
+// One "classDef" + "class" pair per kind, for the boxes not already marked with :::.
+const kinds=(src,c)=>{
+  const groups={kstep:[],kstore:[],kmsg:[],kwho:[],kai:[]},seen=new Set(),marked=new Set();
+  const re=/(?:^|[\s>|&])([A-Za-z_][\w]*)\s*(\[\[|\[\(|\(\[|\(\(|\{\{|\[|\(|>)\s*"?([^\]\)\}"\n]*)"?\s*(?:\]\]|\)\]|\]\)|\)\)|\}\}|\]|\))(:::)?/g;
+  for(const line of src.split("\n")){
+    if(/^\s*(subgraph|classDef|class|style|linkStyle|click|direction)\b/.test(line))continue;
+    let m;re.lastIndex=0;
+    while((m=re.exec(line))){
+      const [,id,,label,mark]=m;
+      if(mark)marked.add(id);
+      if(seen.has(id)||/^(end|flowchart|graph|subgraph)$/.test(id))continue;
+      seen.add(id);
+      const k=KINDS.find(([,r])=>r.test(label));groups[k?k[0]:"kstep"].push(id);
+    }
+  }
+  let out="";
+  for(const [k,ids] of Object.entries(groups)){const list=ids.filter(x=>!marked.has(x));if(list.length)out+=`\nclassDef ${k} fill:${c[k]},color:${c.ink}\nclass ${list.join(",")} ${k}`}
+  return out;
+};
+const boxes=[...document.querySelectorAll("pre.mermaid")];
+boxes.forEach(b=>b.dataset.src=b.textContent);
+let n=0,busy=false;
+async function draw(){
+  if(!window.mermaid||busy)return;busy=true;
+  const c={bg:col("--bg"),ink:col("--ink"),panel:col("--panel"),line:col("--line"),mut:col("--mut"),
+    kstep:col("--k-step"),kstore:col("--k-store"),kmsg:col("--k-msg"),kwho:col("--k-who"),kai:col("--k-ai"),badmid:col("--badmid"),goodmid:col("--goodmid"),nowmid:col("--nowmid")};
+  // htmlLabels:false: SVG text labels, since HTML labels clip when the font measures differently.
+  mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"base",look:"handDrawn",handDrawnSeed:3,htmlLabels:false,
+    flowchart:{useMaxWidth:true,htmlLabels:false,curve:"basis"},sequence:{useMaxWidth:true},state:{useMaxWidth:true},fontFamily:"Virgil, system-ui, sans-serif",
+    themeVariables:{background:c.panel,primaryColor:c.bg,primaryTextColor:c.ink,primaryBorderColor:c.mut,lineColor:c.mut,textColor:c.ink,fontSize:"16px",clusterBkg:c.bg,clusterBorder:c.line,edgeLabelBackground:c.panel,
+      actorBkg:c.kstep,actorBorder:c.mut,actorTextColor:c.ink,signalColor:c.ink,signalTextColor:c.ink,noteBkgColor:c.bg,noteTextColor:c.ink,noteBorderColor:c.line,labelBoxBkgColor:c.bg,labelTextColor:c.ink,loopTextColor:c.ink}});
+  // In the hand-drawn look a classDef stroke turns the hatched fill solid, so markers set a mid-tone fill only.
+  const defs=`\nclassDef bad fill:${c.badmid},color:${c.ink}\nclassDef good fill:${c.goodmid},color:${c.ink}\nclassDef now fill:${c.nowmid},color:${c.ink}`;
+  for(const b of boxes){
+    // Phones: side-by-side chains would shrink or scroll, so draw them top to bottom.
+    let src=b.dataset.src.trim();if(innerWidth<600)src=src.replace(/^flowchart LR/,"flowchart TD");
+    const flow=/^(flowchart|graph)\b/.test(src),id=`m${n++}`,plain=flow?src+defs:src,text=flow?plain+kinds(src,c):src;
+    try{
+      // The kind colors are extra: if they break a diagram, draw it without them.
+      let use=text;
+      if(!(await mermaid.parse(use,{suppressErrors:true}))){use=plain;if(!(await mermaid.parse(use,{suppressErrors:true}))){b.textContent=src;b.title="Diagram has a syntax error";continue}}
+      const {svg}=await mermaid.render(id,use);b.innerHTML=svg;b.dataset.done="1";b.removeAttribute("title");
+      const g=b.querySelector("svg"),w=g?.viewBox?.baseVal?.width,room=b.clientWidth-24;
+      if(w&&w*0.75>room){g.style.maxWidth="none";g.style.width=Math.round(w*0.8)+"px";g.style.margin="0"}
+    }catch(e){b.textContent=src;b.title="Diagram has a syntax error";document.getElementById("d"+id)?.remove()}
+  }
+  busy=false;
+}
+// Mermaid measures label text, so it waits for the hand-drawn font or the boxes come out the wrong size.
+Promise.all([document.fonts.load("16px Virgil"),document.fonts.load("16px system-ui")]).catch(()=>{}).then(()=>document.fonts.ready).then(draw);
+const watch=new MutationObserver(draw);watch.observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+}
+</script>
+<script>
+// A short intro drawn with manim-web: a 3-letter window slides over the text, then stops. If the library or WebGL is missing, the figure stays hidden and the lesson works as before.
+{
+const fig=document.getElementById("intro"),box=document.getElementById("introc"),SRC="abcabcbb",S=1.3,AT=i=>[(i-3.5)*S,0,0];
+const probe=document.createElement("i");probe.style.display="none";document.body.append(probe);
+const col=v=>{probe.style.color=`var(${v})`;return "#"+getComputedStyle(probe).color.match(/\d+/g).slice(0,3).map(x=>(+x).toString(16).padStart(2,"0")).join("")};
+let scene,still=false,run=0;
+async function draw(){
+  const me=++run;
+  if(scene)scene.dispose();box.replaceChildren();
+  const {Scene,Square,Rectangle,Text}=window.Manim;
+  fig.hidden=false; // the scene sizes itself from its box, which needs a layout
+  try{
+    scene=new Scene(box,{backgroundColor:col("--panel"),frameWidth:11,frameHeight:3,pixelRatio:Math.min(devicePixelRatio,2)});
+    for(let i=0;i<SRC.length;i++){
+      scene.add(new Square({sideLength:1,color:col("--mut"),center:AT(i)}));
+      scene.add(new Text({text:SRC[i],fontSize:56,color:col("--ink")}).moveTo(AT(i)));
+    }
+    // The window spans 3 boxes, centered on the middle one.
+    const win=new Rectangle({width:3*S-.2,height:1.3,color:col("--blue"),fillOpacity:.25,strokeWidth:6,center:AT(still?4:1)});
+    scene.add(win);
+    if(still)return;
+    await scene.wait(.5);
+    for(let i=2;i<=4&&me===run;i++)await scene.play(win.animate.moveTo(AT(i)).withDuration(.7));
+  }catch(e){if(me===run)fig.hidden=true} // no WebGL, or the library broke: skip the intro
+}
+window.intro=()=>{
+  if(!window.Manim)return;
+  const rm=matchMedia("(prefers-reduced-motion: reduce)");still=rm.matches;
+  draw().then(()=>{still=true}); // a redraw after a theme change shows the end state
+  new MutationObserver(draw).observe(document.documentElement,{attributes:true,attributeFilter:["data-theme"]});
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change",draw);
+};
+}
+</script>
+<script async src="duski-lesson://lib/manim-web.js" onload="intro()"></script>
+<script>
+// Inside Duski the page sits in a frame: tell the note how tall the lesson is, so the frame fits it.
+new ResizeObserver(()=>parent.postMessage({type:"duski-height",px:document.documentElement.scrollHeight},"*")).observe(document.documentElement);
+</script>
+</body>
+</html>

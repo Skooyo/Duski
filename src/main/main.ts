@@ -1,5 +1,6 @@
 import { app, globalShortcut } from 'electron';
 import { execFile } from 'node:child_process';
+import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
 import { actions } from './actions';
 import { initAskIpc, showAsk, showAskWindow } from './ask';
@@ -8,6 +9,7 @@ import { getSelectedText } from './capture';
 import { initChatIpc, openChat } from './chat';
 import { runClaude } from './claude';
 import { AGENT_HOME, agentHomeWarning, changeAgentHome, getConfig, loadConfig } from './config';
+import { guardLessonFrames, registerLessonScheme, serveLessons } from './lesson';
 import { initPie, togglePie } from './pie';
 import { initPopupIpc, showPopup } from './popup';
 import { selectRegion } from './region';
@@ -15,6 +17,7 @@ import { initNotes, openNotes } from './notes';
 import { createTray, notify, toast } from './tray';
 import { initViewerIpc } from './viewer';
 
+registerLessonScheme(); // a scheme must be registered before the app is ready
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -26,6 +29,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-navigate', (e) => e.preventDefault());
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    guardLessonFrames(wc); // will-navigate covers the main frame only
   });
   void app.whenReady().then(start);
 }
@@ -52,6 +56,7 @@ function start(): void {
 
   initPopupIpc();
   initChatIpc();
+  serveLessons(path.join(AGENT_HOME, 'notes'));
   initNotes();
   initAskIpc();
   initViewerIpc();

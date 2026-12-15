@@ -1,4 +1,4 @@
-import { StateEffect, StateField, type EditorState, type Extension, type Line, type Range } from '@codemirror/state';
+import { Facet, StateEffect, StateField, type EditorState, type Extension, type Line, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { renderMarkdown } from '../lib/markdown';
@@ -26,12 +26,80 @@ function reveal(view: EditorView, dom: HTMLElement): void {
   view.focus();
 }
 
+/** The id of the note this editor shows. Block decorations need it to ask main about files. */
+const noteIdFacet = Facet.define<string, string>({ combine: (v) => v[0] ?? '' });
+const LESSON = /\.html$/i; // an image line whose target ends in .html is an interactive lesson
+
 const observers = new WeakMap<HTMLElement, ResizeObserver>();
 /** The editor measures line heights on its own updates only; a diagram or image that loads later must ask. */
 function watchHeight(view: EditorView, dom: HTMLElement): void {
   const ro = new ResizeObserver(() => view.requestMeasure());
   ro.observe(dom);
   observers.set(dom, ro);
+}
+
+// A lesson frame cannot reach the editor, so it asks for a different height by message. Clamped, so one cannot take the page.
+const MIN_LESSON_PX = 200;
+const MAX_LESSON_PX = 900;
+const messageStops = new WeakMap<HTMLElement, () => void>();
+
+class LessonWidget extends WidgetType {
+  constructor(readonly noteId: string, readonly src: string, readonly alt: string) {
+    super();
+  }
+  // Typing elsewhere must not rebuild the frame (that reloads the lesson), so the same lesson is the same widget.
+  eq(o: LessonWidget): boolean {
+    return o.noteId === this.noteId && o.src === this.src && o.alt === this.alt;
+  }
+  get estimatedHeight(): number {
+    return 400;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'cm-n-lesson';
+    const cap = document.createElement('div');
+    cap.className = 'cm-n-lesson-cap';
+    const title = document.createElement('span');
+    title.textContent = this.alt || 'Lesson';
+    title.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      reveal(view, box);
+    });
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.textContent = 'Open in browser';
+    open.addEventListener('click', () => window.duski.send('notes:open-lesson', this.noteId, this.src));
+    cap.append(title, open);
+    box.append(cap);
+    void window.duski.invoke<string | null>('notes:lesson', this.noteId, this.src).then(
+      (url) => {
+        if (!url) return void this.missing(box, cap);
+        const frame = document.createElement('iframe');
+        frame.setAttribute('sandbox', 'allow-scripts'); // no allow-same-origin: the lesson is an opaque origin
+        frame.title = this.alt || 'Lesson';
+        frame.src = url;
+        const onMessage = (e: MessageEvent) => {
+          const d = e.data as { type?: unknown; px?: unknown } | null;
+          if (e.source !== frame.contentWindow || d?.type !== 'duski-height' || typeof d.px !== 'number' || !Number.isFinite(d.px)) return;
+          frame.style.height = `${Math.min(MAX_LESSON_PX, Math.max(MIN_LESSON_PX, Math.round(d.px)))}px`;
+        };
+        window.addEventListener('message', onMessage);
+        messageStops.set(box, () => window.removeEventListener('message', onMessage));
+        box.prepend(frame);
+      },
+      () => this.missing(box, cap),
+    );
+    watchHeight(view, box);
+    return box;
+  }
+  missing(box: HTMLElement, cap: HTMLElement): void {
+    box.classList.add('cm-n-lesson-missing');
+    cap.textContent = `Lesson not found: ${this.src}`;
+  }
+  destroy(dom: HTMLElement): void {
+    observers.get(dom)?.disconnect();
+    messageStops.get(dom)?.();
+  }
 }
 
 class MermaidWidget extends WidgetType {
@@ -129,6 +197,18 @@ function blockDecos(state: EditorState): DecorationSet {
   const out: Range<Decoration>[] = [];
   tree.iterate({
     enter(n) {
+      if (n.name === 'Image') {
+        const url = n.node.getChild('URL');
+        const marks = n.node.getChildren('LinkMark');
+        const line = doc.lineAt(n.from);
+        if (!url || marks.length < 2 || n.to > line.to || doc.sliceString(line.from, n.from).trim() || doc.sliceString(n.to, line.to).trim()) return;
+        const src = doc.sliceString(url.from, url.to).replace(/^<(.*)>$/, '$1');
+        if (LESSON.test(src) && !touches(state, line.from, line.to)) {
+          const widget = new LessonWidget(state.facet(noteIdFacet), src, doc.sliceString(marks[0].to, marks[1].from));
+          out.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
+        }
+        return false;
+      }
       if (n.name !== 'FencedCode') return;
       const info = n.node.getChild('CodeInfo');
       const first = doc.lineAt(n.from);
@@ -233,6 +313,7 @@ function inlineDecos(view: EditorView, noteId: string): { deco: DecorationSet; a
           const marks = n.node.getChildren('LinkMark');
           if (!url || marks.length < 2 || shown() || doc.lineAt(n.from).number !== doc.lineAt(n.to).number) return; // a plugin may not replace a line break
           const src = doc.sliceString(url.from, url.to).replace(/^<(.*)>$/, '$1');
+          if (LESSON.test(src)) return false; // a lesson is not a picture; the block widget shows it when alone on a line
           const alt = doc.sliceString(marks[0].to, marks[1].from);
           out.push(Decoration.replace({ widget: new ImageWidget(noteId, src, alt) }).range(n.from, n.to));
           return false;
@@ -297,5 +378,5 @@ export function livePreview(noteId: string): Extension {
     },
     { decorations: (p) => p.deco },
   );
-  return [blocks, plugin, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none)];
+  return [noteIdFacet.of(noteId), blocks, plugin, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none)];
 }
