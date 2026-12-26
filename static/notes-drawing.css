@@ -1,0 +1,62 @@
+/* Duski Notes drawings: the picture in a note (live-preview.ts) and the drawing dialog (drawing.ts). Loaded after notes-editor.css. */
+
+.notes .cm-editor .cm-n-drawing { position: relative; margin: 6px 0; }
+.notes .cm-editor .cm-n-mermaid { position: relative; }
+.notes .cm-editor .cm-n-drawing-open {
+  display: flex; justify-content: center; width: 100%; min-height: 64px; padding: 12px; color: var(--n-mute);
+  background: var(--n-bg); border: 1px solid var(--n-line); border-radius: var(--n-radius-sm); cursor: pointer;
+}
+.notes .cm-editor .cm-n-drawing-open:hover { border-color: var(--n-mute); }
+.notes .cm-editor .cm-n-drawing.cm-n-caret .cm-n-drawing-open { border-color: var(--n-accent); }
+.notes .cm-editor .cm-n-drawing-open:focus-visible { outline: 2px solid var(--n-accent); outline-offset: 2px; }
+.notes .cm-editor .cm-n-drawing img { display: block; max-width: 100%; max-height: 480px; }
+.notes .cm-editor .cm-n-acts { position: absolute; top: 12px; right: 8px; display: flex; gap: 6px; opacity: 0; }
+:is(.cm-n-drawing, .cm-n-mermaid):is(:hover, :focus-within, .cm-n-caret) > .cm-n-acts { opacity: 1 !important; }
+.notes .cm-editor .cm-n-acts button {
+  min-height: 28px; padding: 0 12px; font: 600 13px/1.6 var(--n-font); color: var(--n-ink);
+  background: var(--n-raised); border: 1px solid var(--n-line); border-radius: 999px;
+}
+.notes .cm-editor .cm-n-acts button:hover { border-color: var(--n-mute); }
+
+/* The dialog fills the window: a drawing needs the room. */
+.d-dialog {
+  box-sizing: border-box; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0 12px 12px; border: 0;
+  color: var(--n-ink); background: var(--n-bg); font: 15px/1.5 var(--n-font);
+}
+.d-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
+.d-top { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.d-alt { flex: 0 1 420px; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.d-alt span { font-size: 13px; color: var(--n-mute); }
+body.notes .d-alt input { flex: 1; min-width: 0; padding: 6px 12px; font-size: 13px; background: var(--n-surface); border: 1px solid var(--n-line); border-radius: var(--n-radius); }
+.d-alt input::placeholder { color: var(--n-mute); opacity: 1; }
+.d-status { font-size: 13px; color: var(--n-mute); }
+.d-status[data-kind='bad'] { color: var(--n-bad); }
+body.notes .d-top .n-btn { white-space: nowrap; }
+body.notes .d-top .n-accent { padding: 6px 20px; }
+.d-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--n-surface); border: 1px solid var(--n-line); border-radius: var(--n-radius); }
+.d-canvas { display: block; width: 100%; height: 100%; border-radius: var(--n-radius); touch-action: none; user-select: none; cursor: crosshair; }
+.d-canvas:focus { outline: 0; }
+body.notes .d-canvas:focus-visible { outline: 2px solid var(--n-accent); outline-offset: -3px; }
+.d-canvas[data-tool='select'] { cursor: default; }
+.d-canvas[data-tool='select'] [data-i] { cursor: move; }
+.d-canvas[data-tool='text'] { cursor: text; }
+.d-canvas[data-tool='eraser'] { cursor: cell; }
+.d-canvas text { pointer-events: bounding-box; white-space: pre; }
+.d-hit { fill: none; stroke: transparent; pointer-events: stroke; }
+.d-frame { fill: none; stroke: var(--n-accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.d-handle { fill: var(--n-surface); stroke: var(--n-accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.d-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--n-mute); pointer-events: none; }
+.d-text {
+  position: absolute; min-width: 4em; max-width: 100%; padding: 0; field-sizing: content; resize: none; overflow: hidden; white-space: pre;
+  background: transparent; border: 0;
+}
+body.notes .d-text { outline: 2px dashed var(--n-accent); outline-offset: 4px; }
+.d-hint { min-height: 20px; margin: 0; font-size: 13px; text-align: center; color: var(--n-mute); }
+.d-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+.d-tools > div { display: flex; gap: 2px; }
+body.notes .d-btn { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: 10px; }
+.d-btn svg { width: 18px; height: 18px; }
+body.notes .d-btn:hover:not(:disabled) { background: var(--n-surface); }
+body.notes .d-btn[aria-pressed='true'] { background: var(--n-accent-soft); border-color: var(--n-accent); }
+.d-swatch { width: 18px; height: 18px; border-radius: 50%; background: currentColor; }
+.d-weight { width: 18px; border-radius: 999px; background: currentColor; }

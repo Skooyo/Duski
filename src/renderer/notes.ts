@@ -1,8 +1,12 @@
 import { HELP_ID, TODO_ID, noteName, type NoteInfo, type Reminder } from '../shared/notes';
+import { relink } from '../shared/relink';
 import { parseTodos, toDate } from '../shared/todo';
+import { closeDrawing, drawingOpen } from './notes/drawing';
+import { draw } from './notes/drawing-link';
 import { createEditor, type NoteEditor } from './notes/editor';
 import { helpText } from './notes/helper';
-import { errText, folderColor, initSidebar, pinned, renderSidebar, setPinned, showUndo } from './notes/sidebar';
+import { openHistory } from './notes/history';
+import { errText, focusSearch, folderColor, initSidebar, pinned, renderSidebar, setPinned, showUndo } from './notes/sidebar';
 import { slash } from './notes/slash';
 import { openSwitcher } from './notes/switcher';
 
@@ -14,6 +18,7 @@ const popout = new URLSearchParams(location.search).get('note');
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const statusEl = $<HTMLElement>('status');
+const alertEl = $<HTMLElement>('alert');
 const titleEl = $<HTMLInputElement>('title');
 const editorEl = $<HTMLElement>('editor');
 const othersEl = $<HTMLElement>('others');
@@ -43,11 +48,15 @@ function paintStatus(): void {
   const s = writing && status.kind !== 'bad' ? { kind: 'warn', text: 'Duski is writing' } : status;
   statusEl.dataset.kind = s.kind;
   statusEl.lastElementChild!.textContent = s.text;
+  // Only problems are read out: "Saving" and "Saved" on each pause would talk over the typing.
+  const said = s.kind === 'bad' || (s.kind === 'warn' && !writing) ? s.text : '';
+  if (alertEl.textContent !== said) alertEl.textContent = said;
 }
 
 // ---- open, save, sync ----
 
 async function open(id: string, line?: number): Promise<void> {
+  if (!(await closeDrawing())) return; // it could not save: stay, so the drawing is not lost
   const my = ++opening;
   if (id !== openId || !editor) {
     const text = id === HELP_ID ? helpText() : await window.duski.invoke<string | null>('notes:read', id);
@@ -70,7 +79,7 @@ function mount(id: string, text: string): void {
   openId = id;
   const help = id === HELP_ID;
   base = help ? null : text; // null: flush never saves the helper page
-  $('chat').hidden = $('popout').hidden = help; // the main process knows no file for it
+  $('chat').hidden = $('popout').hidden = $('draw-btn').hidden = help; // the main process knows no file for it
   if (id === TODO_ID) todoText = text;
   titleEl.value = noteName(id);
   titleEl.readOnly = !!popout || id === TODO_ID || help;
@@ -85,7 +94,8 @@ function mount(id: string, text: string): void {
       clearTimeout(saveTimer);
       saveTimer = window.setTimeout(flush, 400);
     },
-    extensions: [slash({ title: () => noteName(openId), onWriting: (on) => ((writing = on), paintStatus()) })],
+    onError: (message) => setStatus('bad', message),
+    extensions: [slash({ title: () => noteName(openId), onWriting: (on) => ((writing = on), paintStatus()), draw: (view) => void draw(view, id) })],
   });
 }
 
@@ -93,7 +103,7 @@ function flush(): void {
   clearTimeout(saveTimer);
   if (!editor || base === null) return;
   const text = editor.getText();
-  if (text === base) return;
+  if (text === base) return void (status.text === 'Saving…' && setStatus('ok', 'Saved')); // typed and taken back: nothing to write
   window.duski.send('notes:save', openId, base, text);
   base = text;
   if (openId === TODO_ID) (todoText = text), renderSidebar();
@@ -144,7 +154,13 @@ titleEl.addEventListener('blur', async () => {
   renaming = true;
   try {
     const id = await window.duski.invoke<string>('notes:rename', old, folder ? `${folder}/${name}` : name);
-    if (openId === old) mount(id, editor!.getText()); // the editor keeps the id for its image paths
+    if (openId === old) {
+      // The editor keeps the id for its image paths. The main process changed the links in the file the same way.
+      const saved = relink(base ?? '', old, id);
+      mount(id, relink(editor!.getText(), old, id));
+      base = saved; // typed while the file was renamed: the flush saves it
+      flush();
+    }
     if (pinned().includes(old)) setPinned(pinned().map((p) => (p === old ? id : p)));
     if (!popout) localStorage.setItem('duski.lastNote', id);
     renderSidebar();
@@ -163,6 +179,7 @@ pinBtn.addEventListener('click', () => {
   pinBtn.setAttribute('aria-pressed', String(on));
   window.duski.send('notes:pin', on);
 });
+$('draw-btn').addEventListener('click', () => editor && draw(editor.view, openId));
 $('chat').addEventListener('click', () => (flush(), window.duski.send('notes:chat', openId)));
 $('popout').addEventListener('click', () => (flush(), window.duski.send('notes:popout', openId)));
 toggleBtn.addEventListener('click', () => showSidebar(document.body.classList.contains('side-hidden')));
@@ -177,8 +194,11 @@ function showSidebar(on: boolean): void {
 addEventListener(
   'keydown',
   (e) => {
-    if (!e.ctrlKey || e.altKey || popout) return;
-    if (e.key === '\\') showSidebar(document.body.classList.contains('side-hidden'));
+    if (!e.ctrlKey || e.altKey || drawingOpen()) return;
+    if (e.shiftKey && e.key.toLowerCase() === 'h') showHistory(openId);
+    else if (popout) return;
+    else if (e.shiftKey && e.key.toLowerCase() === 'f') showSidebar(true), focusSearch();
+    else if (e.key === '\\') showSidebar(document.body.classList.contains('side-hidden'));
     else if (e.key.toLowerCase() === 'p') openSwitcher(notes, (id, line) => open(id, line).then(() => line === undefined && editor?.focus()));
     else return;
     e.preventDefault();
@@ -186,6 +206,14 @@ addEventListener(
   },
   true, // before the editor's own keys
 );
+
+function showHistory(id: string): void {
+  if (id === HELP_ID) return setStatus('mute', 'This page has no history: changes here are not saved');
+  if (id === openId) flush();
+  openHistory(id, noteName(id), (at) => setStatus('ok', `Restored ${at}. The text from before is in History too.`)).catch((err) =>
+    setStatus('bad', `Could not open the history: ${errText(err)}`),
+  );
+}
 
 // ---- From other notes (Todo only) ----
 
@@ -268,6 +296,7 @@ initSidebar({
   late,
   open: (id, line) => void open(id, line),
   rename: (id) => void open(id).then(() => (titleEl.focus(), titleEl.select())),
+  history: showHistory,
   popout: (id) => (id === openId && flush(), window.duski.send('notes:popout', id)),
   trash: async (id) => {
     if (id === openId) await open(TODO_ID);

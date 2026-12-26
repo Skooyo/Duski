@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { copyFrom, copySvg } from './lib/copy-image';
 
 const stage = document.getElementById('stage') as HTMLElement;
 const content = document.getElementById('content') as HTMLElement;
@@ -74,5 +75,10 @@ stage.addEventListener('pointercancel', stopDrag);
 stage.addEventListener('dblclick', reset);
 addEventListener('resize', reset);
 addEventListener('keydown', (e) => e.key === 'Escape' && window.duski.send('viewer:close'));
+document.getElementById('copy')!.addEventListener('click', (e) => {
+  const svg = content.querySelector('svg');
+  const css = getComputedStyle(document.body);
+  if (svg) copyFrom(e.currentTarget as HTMLButtonElement, () => copySvg(svg, css.backgroundColor, css.color));
+});
 document.getElementById('min')!.addEventListener('click', () => window.duski.send('viewer:minimize'));
 document.getElementById('close')!.addEventListener('click', () => window.duski.send('viewer:close'));

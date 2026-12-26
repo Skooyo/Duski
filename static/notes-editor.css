@@ -5,27 +5,28 @@
 .notes .cm-editor.cm-focused { outline: none; } /* the caret shows the focus */
 .notes .cm-editor .cm-scroller { font: 15px/1.6 var(--n-font); }
 .notes .cm-editor .cm-content { width: 100%; padding: 0 0 24px; caret-color: var(--n-ink); }
+.notes .cm-editor .cm-line { padding: 0; } /* the text lines up with the title */
 .notes .cm-editor .cm-cursor { border-left: 2px solid var(--n-ink); }
 .notes .cm-editor .cm-selectionBackground,
 .notes .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: color-mix(in srgb, var(--n-accent) 28%, transparent); }
-.notes .cm-editor .cm-placeholder, .notes .cm-editor .cm-n-ph { color: var(--n-mute); opacity: 0.75; pointer-events: none; }
+.notes .cm-editor .cm-placeholder, .notes .cm-editor .cm-n-ph { color: var(--n-mute); pointer-events: none; }
 
 /* Headings by level */
-.notes .cm-editor .cm-n-h1 { padding-top: 18px; font-size: 28px; line-height: 1.25; }
-.notes .cm-editor .cm-n-h2 { padding-top: 14px; font-size: 20px; line-height: 1.35; }
-.notes .cm-editor .cm-n-h3 { padding-top: 10px; font-size: 17px; }
+.notes .cm-editor .cm-line.cm-n-h1 { padding-top: 18px; font-size: 28px; line-height: 1.25; }
+.notes .cm-editor .cm-line.cm-n-h2 { padding-top: 14px; font-size: 20px; line-height: 1.35; }
+.notes .cm-editor .cm-line.cm-n-h3 { padding-top: 10px; font-size: 17px; }
 .notes .cm-editor .cm-n-h1, .notes .cm-editor .cm-n-h2, .notes .cm-editor .cm-n-h3 { font-weight: 700; }
 
 .notes .cm-editor .cm-n-bullet { color: var(--n-mute); }
 .notes .cm-editor .cm-n-link { color: var(--n-accent-strong); text-decoration: underline; text-underline-offset: 2px; }
-.notes .cm-editor .cm-n-quote { padding-left: 14px; border-left: 3px solid var(--n-line); color: var(--n-mute); }
+.notes .cm-editor .cm-line.cm-n-quote { padding-left: 14px; border-left: 3px solid var(--n-line); color: var(--n-mute); }
 .notes .cm-editor .cm-n-hr { background: linear-gradient(var(--n-line), var(--n-line)) center / 100% 1px no-repeat; }
-.notes .cm-editor .cm-n-icode { padding: 1px 5px; border-radius: 6px; background: var(--n-surface); font-family: var(--n-mono); font-size: 0.9em; }
+.notes .cm-editor .cm-n-icode { padding: 1px 5px; border-radius: 6px; background: var(--n-bg); font-family: var(--n-mono); font-size: 0.9em; }
 
-/* Code blocks: one surface card over the fenced lines */
-.notes .cm-editor .cm-n-cb { padding: 0 16px; background: var(--n-surface); font: 13.5px/1.6 var(--n-mono); }
-.notes .cm-editor .cm-n-cb-first { padding-top: 8px; border-radius: var(--n-radius-sm) var(--n-radius-sm) 0 0; }
-.notes .cm-editor .cm-n-cb-last { padding-bottom: 8px; border-radius: 0 0 var(--n-radius-sm) var(--n-radius-sm); }
+/* Code blocks: one card in the page color over the fenced lines */
+.notes .cm-editor .cm-line.cm-n-cb { padding: 0 16px; background: var(--n-bg); font: 13.5px/1.6 var(--n-mono); }
+.notes .cm-editor .cm-line.cm-n-cb-first { padding-top: 8px; border-radius: var(--n-radius-sm) var(--n-radius-sm) 0 0; }
+.notes .cm-editor .cm-line.cm-n-cb-last { padding-bottom: 8px; border-radius: 0 0 var(--n-radius-sm) var(--n-radius-sm); }
 .notes .cm-editor .cm-n-cb-first.cm-n-cb-last { border-radius: var(--n-radius-sm); }
 .notes .cm-editor .cm-n-fence, .notes .cm-editor .cm-n-fence * { color: var(--n-mute); }
 
@@ -45,17 +46,17 @@
 .notes .cm-editor .cm-n-lesson-cap button:hover { border-color: var(--n-mute); color: var(--n-ink); }
 
 /* To-dos: a checkbox, the text, then a reminder chip or a clock that shows on hover and on the caret's line */
-.notes .cm-editor .cm-n-check { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--n-accent); cursor: pointer; }
+.notes .cm-editor .cm-n-check { width: 18px; height: 18px; margin: 0 8px 0 0; vertical-align: -2px; accent-color: var(--n-accent); cursor: pointer; }
 .notes .cm-editor .cm-n-done { color: var(--n-mute); text-decoration: line-through; }
 .notes .cm-editor .cm-n-due, .notes .cm-editor .cm-n-clock {
-  margin-left: 8px; border: 0; border-radius: 999px; background: var(--n-surface); color: var(--n-mute); cursor: pointer; vertical-align: 1px;
+  margin-left: 8px; border: 0; border-radius: 999px; background: var(--n-bg); color: var(--n-mute); cursor: pointer; vertical-align: 1px;
 }
-.notes .cm-editor .cm-n-due { padding: 0 10px; font: 600 13px/1.6 var(--n-font); }
+.notes .cm-editor .cm-n-due { padding: 0 10px; font: 600 13px/24px var(--n-font); }
 .notes .cm-editor .cm-n-due.today { background: var(--n-ok-soft); color: var(--n-ok); }
 .notes .cm-editor .cm-n-due.tomorrow { background: var(--n-warn-soft); color: var(--n-warn); }
 .notes .cm-editor .cm-n-due.overdue { background: var(--n-bad-soft); color: var(--n-bad); }
 .notes .cm-editor .cm-n-checked .cm-n-due { opacity: 0.6; }
-.notes .cm-editor .cm-n-clock { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; background: none; opacity: 0; vertical-align: -5px; }
+.notes .cm-editor .cm-n-clock { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; background: none; opacity: 0; vertical-align: -5px; }
 .notes .cm-editor .cm-n-clock svg { width: 14px; height: 14px; }
 .notes .cm-editor .cm-n-todo:hover .cm-n-clock, .notes .cm-editor .cm-n-caret .cm-n-clock, .notes .cm-editor .cm-n-clock:focus-visible { opacity: 1; }
 .notes .cm-editor .cm-n-due:hover, .notes .cm-editor .cm-n-clock:hover { color: var(--n-ink); }
@@ -115,3 +116,23 @@
 #n-remind .r-foot b { color: var(--n-ink); font-weight: 700; }
 #n-remind .r-foot .grow { flex: 1; }
 #n-remind .r-foot .remove { padding: 2px 10px; border: 0; color: var(--n-bad); }
+
+/* #tags in the text */
+.notes .cm-editor .cm-n-tag { padding: 1px 6px; color: var(--n-accent-strong); background: var(--n-accent-soft); border-radius: 6px; }
+
+/* Tables (src/renderer/notes/table.ts) */
+.notes .cm-editor .cm-n-table { padding: 6px 0 0; cursor: default; }
+.notes .cm-editor .cm-n-table-scroll { overflow-x: auto; border: 1px solid var(--n-line); border-radius: var(--n-radius-sm); }
+.notes .cm-editor .cm-n-table table { width: 100%; border-collapse: collapse; }
+.notes .cm-editor .cm-n-table :is(th, td) { min-width: 72px; padding: 0; vertical-align: top; text-align: left; border: 0 solid var(--n-line); border-width: 0 1px 1px 0; }
+.notes .cm-editor .cm-n-table :is(th, td):last-child { border-right-width: 0; }
+.notes .cm-editor .cm-n-table tbody tr:last-child td, .notes .cm-editor .cm-n-table thead:has(+ tbody:empty) th { border-bottom-width: 0; }
+.notes .cm-editor .cm-n-table th { font-weight: 600; background: var(--n-bg); }
+.notes .cm-editor .cm-n-cell { min-height: 24px; padding: 6px 12px; outline: 0; cursor: text; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--n-ink); }
+.notes .cm-editor .cm-n-cell:focus { box-shadow: inset 0 0 0 2px var(--n-accent); }
+.notes .cm-editor th .cm-n-cell:empty::before { content: 'Header'; font-weight: 400; color: var(--n-mute); }
+.notes .cm-editor .cm-n-table-acts { display: flex; flex-wrap: wrap; gap: 2px; min-height: 28px; padding-top: 4px; opacity: 0; }
+.notes .cm-editor .cm-n-table:is(:hover, :focus-within) .cm-n-table-acts { opacity: 1; }
+.notes .cm-editor .cm-n-table-acts span { flex: 1; }
+.notes .cm-editor .cm-n-table-acts button { min-height: 26px; padding: 0 10px; font: 13px/1.6 var(--n-font); color: var(--n-mute); border-radius: 999px; }
+.notes .cm-editor .cm-n-table-acts button:hover:not(:disabled) { color: var(--n-ink); background: var(--n-bg); }

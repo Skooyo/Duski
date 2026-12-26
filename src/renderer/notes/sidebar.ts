@@ -1,4 +1,5 @@
 import { HELP_ID, TODO_ID, noteName, type NoteInfo, type SearchHit } from '../../shared/notes';
+import { matches, parseQuery, type Query } from '../../shared/search';
 
 // The notes list: search, Pinned (Todo first), notes at the notes/ root, then one collapsible group per folder.
 
@@ -10,6 +11,7 @@ export interface Host {
   rename(id: string): void;
   trash(id: string): void;
   popout(id: string): void;
+  history(id: string): void;
 }
 
 const ICON = {
@@ -23,12 +25,16 @@ const ICON = {
 
 const list = document.getElementById('list') as HTMLElement;
 const search = document.getElementById('search') as HTMLInputElement;
+const clearBtn = document.getElementById('search-clear') as HTMLButtonElement;
+const found = document.getElementById('found') as HTMLElement;
+const tagsEl = document.getElementById('tags') as HTMLElement;
 const menu = document.getElementById('more') as HTMLElement;
 const newWrap = document.getElementById('new-wrap') as HTMLElement;
 const undoBar = document.getElementById('undo') as HTMLElement;
 
 let host: Host;
-let hits: SearchHit[] = [];
+let hits: SearchHit[] | null = null; // null: no answer for the text in the box yet
+let allTags = false;
 let searchTimer: number | undefined;
 let undoTimer: number | undefined;
 let menuFrom: HTMLElement | null = null;
@@ -52,16 +58,35 @@ export function initSidebar(h: Host): void {
   host = h;
   search.addEventListener('input', () => {
     clearTimeout(searchTimer);
-    const q = search.value.trim();
-    if (!q) hits = [];
-    renderSidebar();
-    if (q)
-      searchTimer = window.setTimeout(async () => {
-        const found = await window.duski.invoke<SearchHit[]>('notes:search', q);
-        if (search.value.trim() === q) (hits = found), renderSidebar();
-      }, 150);
+    if (search.value.trim()) searchTimer = window.setTimeout(runSearch, 150);
+    else (hits = null), renderSidebar();
   });
-  search.addEventListener('keydown', (e) => e.key === 'Escape' && search.value && ((search.value = ''), search.dispatchEvent(new Event('input'))));
+  search.addEventListener('focus', runSearch); // the notes can have changed since the last search
+  search.addEventListener('keydown', (e) => {
+    const first = list.querySelector<HTMLElement>('.n-hit');
+    if (e.key === 'Escape' && search.value) setSearch('');
+    else if (e.key === 'ArrowDown' && first) first.focus();
+    else if (e.key === 'Enter' && first) first.click();
+    else return;
+    e.preventDefault();
+  });
+  list.addEventListener('keydown', (e) => {
+    const rows = [...list.querySelectorAll<HTMLElement>('.n-hit')];
+    const i = rows.indexOf(document.activeElement as HTMLElement);
+    if (i < 0) return;
+    if (e.key === 'ArrowDown') rows[Math.min(i + 1, rows.length - 1)].focus();
+    else if (e.key === 'ArrowUp') (rows[i - 1] ?? search).focus();
+    else if (e.key === 'Escape') setSearch(''), search.focus();
+    else return;
+    e.preventDefault();
+  });
+  clearBtn.addEventListener('click', () => (setSearch(''), search.focus()));
+  tagsEl.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest('button');
+    if (!b) return;
+    if (b.dataset.tag === undefined) (allTags = !allTags), renderTags();
+    else setSearch(b.getAttribute('aria-pressed') === 'true' ? '' : `#${b.dataset.tag}`);
+  });
   list.addEventListener('click', onListClick);
   menu.addEventListener('keydown', onMenuKey);
   menu.addEventListener('focusout', (e) => e.relatedTarget && !menu.contains(e.relatedTarget as Node) && closeMenu(false));
@@ -69,45 +94,128 @@ export function initSidebar(h: Host): void {
   showNewButton();
 }
 
+function setSearch(text: string): void {
+  search.value = text;
+  clearTimeout(searchTimer);
+  if (text) return void runSearch();
+  hits = null;
+  renderSidebar();
+}
+
+async function runSearch(): Promise<void> {
+  const q = search.value.trim();
+  if (!q) return;
+  const answer = await window.duski.invoke<SearchHit[]>('notes:search', q);
+  if (search.value.trim() === q) (hits = answer), renderSidebar();
+}
+
+export function focusSearch(): void {
+  search.focus();
+  search.select();
+}
+
+/** Writes `text` with the words of the search marked. */
+export function mark(el: Element, text: string, q: Query): void {
+  let at = 0;
+  el.replaceChildren();
+  for (const [from, to] of matches(text, q)) {
+    el.append(text.slice(at, from), Object.assign(document.createElement('mark'), { textContent: text.slice(from, to) }));
+    at = to;
+  }
+  el.append(text.slice(at));
+}
+
+const TAGS_SHOWN = 8;
+
+/** The tags of all notes as filters, the most used first. */
+function renderTags(): void {
+  const count = new Map<string, { tag: string; n: number }>();
+  for (const { tags } of host.notes())
+    for (const tag of tags) {
+      const c = count.get(tag.toLowerCase());
+      if (c) c.n++;
+      else count.set(tag.toLowerCase(), { tag, n: 1 });
+    }
+  const on = parseQuery(search.value).tags;
+  const all = [...count.values()].sort((a, b) => b.n - a.n || a.tag.localeCompare(b.tag));
+  const shown = allTags ? all : all.filter((t, i) => i < TAGS_SHOWN || on.includes(t.tag.toLowerCase()));
+  const focused = tagsEl.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.tag : null;
+  tagsEl.hidden = !all.length;
+  tagsEl.replaceChildren(
+    ...shown.map(({ tag, n }) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', className: 'n-tag', textContent: `#${tag}`, title: `${n} note${n === 1 ? '' : 's'}` });
+      b.dataset.tag = tag;
+      b.setAttribute('aria-pressed', String(on.includes(tag.toLowerCase())));
+      return b;
+    }),
+  );
+  if (all.length > TAGS_SHOWN) {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'n-tag n-tag-more', textContent: allTags ? 'Fewer' : `${all.length - shown.length} more` });
+    b.setAttribute('aria-expanded', String(allTags));
+    tagsEl.append(b);
+  }
+  if (focused !== null) [...tagsEl.querySelectorAll('button')].find((b) => b.dataset.tag === focused)?.focus();
+}
+
+/** One note per block: its title and folder, then its matching lines. A title opens the note, a line opens it there. */
+function renderHits(): void {
+  const q = parseQuery(search.value);
+  const notes = host.notes();
+  const help = q.words.length && !q.tags.length && q.words.every((w) => noteName(HELP_ID).toLowerCase().includes(w));
+  const all: SearchHit[] = [...hits!, ...(help ? [{ id: HELP_ID, inTitle: true, lines: [], more: 0 }] : [])];
+  found.textContent = all.length ? `${all.length === 50 ? 'First 50' : all.length} note${all.length === 1 ? '' : 's'}` : 'Nothing found. Try fewer or shorter words.';
+  list.replaceChildren(
+    ...all.map((h) => {
+      const sec = document.createElement('section');
+      sec.className = 'n-found';
+      const open = button('n-hit n-hit-title', `hit:${h.id}`);
+      open.dataset.open = h.id;
+      if (h.id === host.current()) open.setAttribute('aria-current', 'page');
+      open.innerHTML = '<span></span><span class="n-hit-text"></span>';
+      mark(open.children[0], noteName(h.id), q);
+      mark(open.children[1], notes.find((n) => n.id === h.id)?.folder ?? '', q);
+      sec.append(open);
+      for (const l of h.lines) {
+        const b = button('n-hit n-hit-line', `hit:${h.id}:${l.line}`);
+        b.dataset.open = h.id;
+        b.dataset.line = String(l.line);
+        mark(b.appendChild(document.createElement('span')), l.text, q);
+        sec.append(b);
+      }
+      if (h.more) sec.append(Object.assign(document.createElement('p'), { className: 'n-hit-more', textContent: `${h.more} more line${h.more === 1 ? '' : 's'}` }));
+      return sec;
+    }),
+  );
+}
+
 export function renderSidebar(): void {
   const focused = (document.activeElement as HTMLElement | null)?.dataset.key; // kept across the rebuild
   const notes = host.notes();
-  const q = search.value.trim().toLowerCase();
-  const match = (n: NoteInfo) => !q || n.name.toLowerCase().includes(q);
+  const q = search.value.trim();
+  clearBtn.hidden = !q;
+  renderTags();
+  found.hidden = !q || !hits;
+  if (q) {
+    if (hits) renderHits(); // else the list stays as it is until the answer comes
+    if (focused) list.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+    return;
+  }
   const pins = pinned();
   const collapsed = stored('duski.collapsed');
   const parts: HTMLElement[] = [];
 
-  const top = notes.filter((n) => (n.id === TODO_ID || pins.includes(n.id)) && match(n));
+  const top = notes.filter((n) => n.id === TODO_ID || pins.includes(n.id));
   top.sort((a, b) => (a.id === TODO_ID ? -1 : b.id === TODO_ID ? 1 : a.name.localeCompare(b.name)));
-  const helper: NoteInfo = { id: HELP_ID, name: noteName(HELP_ID), folder: '', mtime: 0 };
-  if (match(helper)) top.splice(top[0]?.id === TODO_ID ? 1 : 0, 0, helper); // always right under Todo
+  const helper: NoteInfo = { id: HELP_ID, name: noteName(HELP_ID), folder: '', mtime: 0, tags: [] };
+  top.splice(top[0]?.id === TODO_ID ? 1 : 0, 0, helper); // always right under Todo
   if (top.length) parts.push(group(null, 'Pinned', top));
-  const rest = notes.filter((n) => n.id !== TODO_ID && !pins.includes(n.id) && match(n)).sort((a, b) => a.name.localeCompare(b.name));
+  const rest = notes.filter((n) => n.id !== TODO_ID && !pins.includes(n.id)).sort((a, b) => a.name.localeCompare(b.name));
   const root = rest.filter((n) => !n.folder);
   if (root.length) parts.push(group(null, 'Notes', root));
   const folders = [...new Set(rest.map((n) => n.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  for (const f of folders) parts.push(group(f, f, rest.filter((n) => n.folder === f), !q && collapsed.includes(f)));
+  for (const f of folders) parts.push(group(f, f, rest.filter((n) => n.folder === f), collapsed.includes(f)));
 
-  if (notes.length <= 1 && !q) parts.push(note('Your notes show up here. Press New note to write one.'));
-  else if (q && !parts.length && !hits.length) parts.push(note('No note has that name.'));
-  if (hits.length) {
-    const h = document.createElement('section');
-    h.className = 'n-group';
-    h.innerHTML = '<h2 class="n-group-head">In notes</h2><ul></ul>';
-    for (const hit of hits) {
-      const li = document.createElement('li');
-      const b = button('n-hit', `hit:${hit.id}:${hit.line}`);
-      b.dataset.open = hit.id;
-      b.dataset.line = String(hit.line);
-      b.innerHTML = '<span class="n-hit-name"></span><span class="n-hit-text"></span>';
-      b.firstChild!.textContent = notes.find((n) => n.id === hit.id)?.name ?? hit.id;
-      b.lastChild!.textContent = hit.text.trim();
-      li.append(b);
-      h.lastElementChild!.append(li);
-    }
-    parts.push(h);
-  }
+  if (notes.length <= 1) parts.push(note('Your notes show up here. Press New note to write one.'));
   list.replaceChildren(...parts);
   if (focused) list.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
 }
@@ -185,10 +293,11 @@ function openMenu(from: HTMLElement, id: string): void {
   const isPinned = pinned().includes(id);
   const items: [string, () => void][] =
     id === TODO_ID
-      ? [['Pop out', () => host.popout(id)]]
+      ? [['History', () => host.history(id)], ['Pop out', () => host.popout(id)]]
       : [
           ['Rename', () => host.rename(id)],
           [isPinned ? 'Unpin' : 'Pin', () => (setPinned(isPinned ? pinned().filter((x) => x !== id) : [...pinned(), id]), renderSidebar())],
+          ['History', () => host.history(id)],
           ['Pop out', () => host.popout(id)],
           ['Delete', () => host.trash(id)],
         ];
@@ -243,21 +352,27 @@ function showNewButton(): void {
 function showNewField(): void {
   newWrap.innerHTML = `<label class="n-field"><span class="n-sr">New note name</span>
     <input type="text" placeholder="Name or Folder/Name" aria-describedby="new-error" /></label>
+    <div class="n-new-acts"><button type="button" class="n-btn n-accent">Create</button><button type="button" class="n-btn">Cancel</button></div>
     <p id="new-error" class="n-field-error" aria-live="polite"></p>`;
   const input = newWrap.querySelector('input')!;
   const error = newWrap.querySelector('p')!;
   input.focus();
-  input.addEventListener('keydown', async (e) => {
-    if (e.key === 'Escape') return showNewButton(), document.getElementById('new')!.focus();
-    if (e.key !== 'Enter' || !input.value.trim()) return;
+  const cancel = () => (showNewButton(), document.getElementById('new')!.focus());
+  const create = async () => {
+    if (!input.value.trim()) return void ((error.textContent = 'Type a name first.'), input.focus());
     try {
       const id = await window.duski.invoke<string>('notes:create', input.value.trim().replace(/\.md$/i, ''));
       showNewButton();
       host.open(id, 0); // a line puts the caret in the new note, ready to type
     } catch (err) {
       error.textContent = errText(err);
+      input.focus();
     }
-  });
+  };
+  const [ok, no] = newWrap.querySelectorAll('button');
+  ok.addEventListener('click', create);
+  no.addEventListener('click', cancel);
+  input.addEventListener('keydown', (e) => (e.key === 'Escape' ? cancel() : e.key === 'Enter' && void create()));
   input.addEventListener('blur', () => setTimeout(() => !newWrap.contains(document.activeElement) && !input.value.trim() && showNewButton()));
 }
 
@@ -270,5 +385,7 @@ export function showUndo(id: string, name: string, text: string): void {
     window.duski.invoke('notes:restore', id, text);
   });
   undoBar.hidden = false;
-  undoTimer = window.setTimeout(() => (undoBar.hidden = true), 6000);
+  // Stays while the pointer or the focus is on it, so nobody has to race the timer.
+  const arm = () => void (undoTimer = window.setTimeout(() => (undoBar.matches(':hover, :focus-within') ? arm() : (undoBar.hidden = true)), 10_000));
+  arm();
 }

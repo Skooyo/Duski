@@ -86,3 +86,6 @@ body.popup { background: var(--panel); border: 1px solid var(--line); overflow: 
 .diagram .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted); }
 .diagram .legend li { display: inline-flex; align-items: center; gap: 5px; }
 .diagram .legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--muted); }
+
+/* Mermaid measures a diagram in a temporary element at the end of the body. Out of the layout, so the window does not jump. */
+body > [id^='dduski-mmd-'] { position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none; }

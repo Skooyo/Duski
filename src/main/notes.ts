@@ -1,12 +1,15 @@
 import { BrowserWindow, ipcMain, shell, type WebContents } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { assetLink, noteName, pathProblem, TODO_ID, type AskRequest, type NoteAskEvent, type NoteInfo, type Reminder, type SearchHit, type SlashCommand } from '../shared/notes';
+import { assetLink, DRAWING, noteName, pathProblem, TODO_ID, type AskRequest, type NoteAskEvent, type NoteInfo, type Reminder, type SearchHit, type SlashCommand } from '../shared/notes';
+import { relink } from '../shared/relink';
+import { matches, parseQuery, tagsOf } from '../shared/search';
 import { formatBlock, parseBlock, stamp, toDate, type TodoBlock } from '../shared/todo';
 import { attachToChat } from './chat';
 import { lastLines, REPLY_STYLE_ARGS, runClaude, type ClaudeRun } from './claude';
 import { AGENT_HOME, getConfig } from './config';
 import { lessonFile, lessonUrl } from './lesson';
+import { keepVersion, moveVersions, readVersion, versions } from './note-history';
 import { savedWindow } from './saved-window';
 import { appIcon, toast } from './tray';
 
@@ -16,10 +19,12 @@ const NOTES_HTML = path.join(__dirname, '..', 'static', 'notes.html');
 // ponytail: polls every 15 s, so a toast can be up to 15 s late. A timer per todo would be exact but must be rebuilt on every file change.
 const CHECK_MS = 15_000;
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,([A-Za-z0-9+/=]+)$/;
-const IMAGE_TYPES: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp' };
+const IMAGE_TYPES: Record<string, string> = { png: 'png', jpg: 'jpeg', jpeg: 'jpeg', gif: 'gif', webp: 'webp', svg: 'svg+xml' };
+const DRAWING_SVG = /^<svg [^>]*\bdata-duski="/;
+/** What to do with the text from the note. Explain and Diagram also take a topic the user typed. */
 const INSTRUCTIONS: Record<Exclude<SlashCommand, 'ask'>, string> = {
-  explain: 'Explain this text in simple words.',
-  diagram: 'Draw one diagram of this text. Reply with only one ```mermaid code block.',
+  explain: 'Explain this in simple words.',
+  diagram: 'Draw one diagram of this. Reply with only one ```mermaid code block.',
   summarize: 'Summarize this text in at most 5 points.',
   fix: 'Fix the grammar and spelling in this text. Keep the meaning and the tone. Reply with only the corrected text.',
 };
@@ -27,6 +32,7 @@ const INSTRUCTIONS: Record<Exclude<SlashCommand, 'ask'>, string> = {
 interface Note {
   text: string; // '\n' line ends; the windows see the same form
   mtime: number;
+  tags: string[];
   todos: { line: number; raw: string; b: TodoBlock }[];
 }
 
@@ -81,6 +87,19 @@ export function initNotes(): void {
     return m[0];
   });
   ipcMain.handle('notes:search', (_e, query: unknown) => search(String(query ?? '')));
+  ipcMain.handle('notes:history', (_e, id: unknown) => (known(id) ? versions(id) : []));
+  ipcMain.handle('notes:version', (_e, id: unknown, at: unknown) => (known(id) ? readVersion(id, at) : null));
+  ipcMain.handle('notes:restore-version', (_e, id: unknown, at: unknown) => {
+    if (!known(id)) throw new Error('This note is gone.');
+    load(id);
+    const cur = notes.get(id);
+    const text = readVersion(id, at);
+    if (!cur || text === null) throw new Error('This version is gone.');
+    keepVersion(id, cur, text, true);
+    write(id, text);
+    load(id, true);
+    flush();
+  });
   ipcMain.handle('notes:reminders', () => reminders());
   ipcMain.on('notes:check', (e, id: unknown, line: unknown, raw: unknown, done: unknown) => {
     if (!known(id) || typeof line !== 'number' || typeof raw !== 'string') return;
@@ -95,18 +114,17 @@ export function initNotes(): void {
   ipcMain.handle('notes:save-image', (_e, id: unknown, dataUrl: unknown) => {
     const m = typeof dataUrl === 'string' ? IMAGE_URL.exec(dataUrl) : null;
     if (!known(id) || !m) throw new Error('Only PNG, JPEG, GIF and WebP images can be saved.');
-    fs.mkdirSync(ASSETS_DIR, { recursive: true });
-    const d = new Date();
-    const name = `${stamp(d).replace(' ', '-').replace(':', '')}${String(d.getSeconds()).padStart(2, '0')}`;
-    for (let n = 0; ; n++) {
-      const file = `${name}${n ? `-${n}` : ''}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
-      try {
-        fs.writeFileSync(path.join(ASSETS_DIR, file), Buffer.from(m[2], 'base64'), { flag: 'wx' });
-        return assetLink(id, file);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      }
-    }
+    return assetLink(id, newAsset('', m[1] === 'jpeg' ? 'jpg' : m[1], Buffer.from(m[2], 'base64')));
+  });
+  ipcMain.handle('notes:save-drawing', (_e, id: unknown, src: unknown, svg: unknown) => {
+    if (!known(id) || typeof svg !== 'string' || !DRAWING_SVG.test(svg)) throw new Error('This is not a drawing.');
+    if (src === null) return assetLink(id, newAsset('drawing-', 'svg', svg));
+    const file = linkedFile(id, src);
+    // Only a drawing directly in notes/assets/ can be replaced, never another file a note links to.
+    if (!file || path.dirname(file) !== ASSETS_DIR || !DRAWING.test(path.basename(file))) throw new Error('This link is not a Duski drawing.');
+    fs.writeFileSync(file, svg);
+    broadcast('notes:drawing', path.basename(file));
+    return src;
   });
   ipcMain.handle('notes:image', (_e, id: unknown, src: unknown) => image(id, src));
   ipcMain.handle('notes:lesson', (_e, id: unknown, src: unknown) => lesson(id, src)?.url ?? null);
@@ -233,6 +251,22 @@ function writeNew(id: string, text: string): void {
   flush();
 }
 
+/** Writes a new file under notes/assets/ with the time as its name. Returns the name. */
+function newAsset(prefix: string, ext: string, data: string | Buffer): string {
+  fs.mkdirSync(ASSETS_DIR, { recursive: true });
+  const d = new Date();
+  const name = `${prefix}${stamp(d).replace(' ', '-').replace(':', '')}${String(d.getSeconds()).padStart(2, '0')}`;
+  for (let n = 0; ; n++) {
+    const file = `${name}${n ? `-${n}` : ''}.${ext}`;
+    try {
+      fs.writeFileSync(path.join(ASSETS_DIR, file), data, { flag: 'wx' });
+      return file;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+    }
+  }
+}
+
 function rename(id: unknown, p: unknown): string {
   if (!known(id) || id === TODO_ID) throw new Error('The Todo note cannot be renamed.');
   const to = toId(p);
@@ -241,7 +275,17 @@ function rename(id: unknown, p: unknown): string {
   // A change of letter case only is the same file on Windows, so it does not exist "already".
   if (to.toLowerCase() !== id.toLowerCase() && fs.existsSync(dst)) throw new Error(`A note named "${noteName(to)}" already exists there.`);
   fs.mkdirSync(path.dirname(dst), { recursive: true });
+  load(id);
+  const text = notes.get(id)?.text ?? '';
+  const moved = relink(text, id, to);
   fs.renameSync(fileOf(id), dst);
+  try {
+    if (moved !== text) write(to, moved);
+  } catch (err) {
+    fs.renameSync(dst, fileOf(id)); // the links are not changed, so the note stays where they work
+    throw err;
+  }
+  moveVersions(id, to);
   notes.delete(id);
   listDirty = true;
   load(to);
@@ -255,14 +299,19 @@ function save(sender: WebContents, id: string, base: string, text: string): void
   const cur = notes.get(id);
   if (!cur) return flush(); // deleted outside Duski; the list event tells the windows
   if (cur.text !== base) return void sender.send('notes:file', id, cur.text);
-  const file = fileOf(id);
   try {
-    fs.writeFileSync(file, read(file)?.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
+    write(id, text);
   } catch (err) {
     return void sender.send('notes:save-failed', id, base, (err as Error).message); // the window keeps the text and retries
   }
-  load(id);
+  load(id, true);
   flush();
+}
+
+/** Keeps the line ends the file has. */
+function write(id: string, text: string): void {
+  const file = fileOf(id);
+  fs.writeFileSync(file, read(file)?.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
 }
 
 /** Returns null only when the file does not exist. Any other read error throws, so a write can never replace unread content. */
@@ -275,8 +324,8 @@ function read(file: string): string | null {
   }
 }
 
-/** Rereads one note. Tells the windows only when the content changed, so their own saves do not echo back. */
-function load(id: string): void {
+/** Rereads one note. Tells the windows only when the content changed, so their own saves do not echo back. `own`: Duski just wrote it. */
+function load(id: string, own = false): void {
   const file = fileOf(id);
   let raw: string | null;
   let mtime = 0;
@@ -299,9 +348,11 @@ function load(id: string): void {
     const b = parseBlock(line);
     return b.kind === 'todo' ? [{ line: i, raw: line, b }] : [];
   });
-  notes.set(id, { text, mtime, todos });
-  if (!old) listDirty = true;
-  else if (old.text !== text) broadcast('notes:file', id, text);
+  const tags = tagsOf(text);
+  if (old && old.text !== text) keepVersion(id, old, text, !own);
+  notes.set(id, { text, mtime, tags, todos });
+  if (!old || old.tags.join() !== tags.join()) listDirty = true;
+  if (old && old.text !== text) broadcast('notes:file', id, text);
 }
 
 /** Matches the notes in memory to the files on disk: drops the gone ones, loads the new ones. */
@@ -347,7 +398,7 @@ function later(key: string, fn: () => void): void {
 
 function list(): NoteInfo[] {
   return [...notes]
-    .map(([id, n]) => ({ id, name: noteName(id), folder: id === TODO_ID ? '' : id.slice(6, id.lastIndexOf('/')), mtime: n.mtime }))
+    .map(([id, n]) => ({ id, name: noteName(id), folder: id === TODO_ID ? '' : id.slice(6, id.lastIndexOf('/')), mtime: n.mtime, tags: n.tags }))
     .sort((a, b) => Number(b.id === TODO_ID) - Number(a.id === TODO_ID) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
 }
 
@@ -367,18 +418,36 @@ function dueMs(t: TodoBlock): number {
 }
 
 function search(query: string): SearchHit[] {
-  const q = query.trim().toLowerCase();
-  const hits: SearchHit[] = [];
-  if (!q) return hits;
-  for (const { id } of list()) {
-    const lines = notes.get(id)!.text.split('\n');
-    for (let i = 0; i < lines.length; i++) {
-      if (!lines[i].toLowerCase().includes(q)) continue;
-      hits.push({ id, line: i, text: lines[i].trim().slice(0, 200) });
-      if (hits.length === 50) return hits;
-    }
+  const q = parseQuery(query);
+  if (!q.words.length && !q.tags.length) return [];
+  const infos = list();
+  const all = new Set(infos.flatMap((n) => n.tags.map((t) => t.toLowerCase())));
+  // '#work' means that tag and the ones under it (#work/clients). While it is not a whole tag yet, any tag that starts with it.
+  const hasTag = (n: NoteInfo, t: string) => n.tags.some((x) => ((x = x.toLowerCase()), all.has(t) ? x === t || x.startsWith(`${t}/`) : x.startsWith(t)));
+  const found: { hit: SearchHit; rank: number; mtime: number }[] = [];
+  for (const n of infos) {
+    const { text } = notes.get(n.id)!;
+    const name = n.name.toLowerCase();
+    const title = `${n.folder}/${n.name}`.toLowerCase();
+    const lower = text.toLowerCase();
+    if (!q.words.every((w) => title.includes(w) || lower.includes(w)) || !q.tags.every((t) => hasTag(n, t))) continue;
+    const lines = text.split('\n').flatMap((l, line) => {
+      const at = matches(l, q);
+      return at.length ? [{ line, text: snippet(l, at[0][0]), score: new Set(at.map(([a, b]) => l.slice(a, b).toLowerCase())).size }] : [];
+    });
+    const best = [...lines].sort((a, b) => b.score - a.score || a.line - b.line).slice(0, 3).sort((a, b) => a.line - b.line);
+    const whole = q.words.join(' ');
+    const rank = !whole ? 3 : name === whole ? 0 : name.startsWith(whole) ? 1 : q.words.every((w) => name.includes(w)) ? 2 : 3;
+    found.push({ hit: { id: n.id, inTitle: q.words.some((w) => title.includes(w)), lines: best.map(({ line, text }) => ({ line, text })), more: lines.length - best.length }, rank, mtime: n.mtime });
   }
-  return hits;
+  return found.sort((a, b) => a.rank - b.rank || b.mtime - a.mtime).slice(0, 50).map((f) => f.hit);
+}
+
+/** At most 160 characters of a line, with the match inside. */
+function snippet(line: string, at: number): string {
+  const from = at > 30 ? at - 20 : 0; // the sidebar is narrow: the match must be in the first lines
+  const text = line.slice(from, from + 160).trim();
+  return (from ? '…' : '') + text + (from + 160 < line.length ? '…' : '');
 }
 
 /** A link target in a note → the file it means. Only a plain relative path inside the agent folder; never a URL with a scheme (no remote content). */
@@ -418,13 +487,27 @@ function lesson(id: unknown, src: unknown): { url: string; file: string } | null
   return hit && { url, file: hit.file };
 }
 
+/** The prompt for a slash command: only what the user picked, so a question without note text says nothing about the note. */
+function askPrompt(req: AskRequest): string | null {
+  if (typeof req?.input !== 'string' || typeof req.title !== 'string') return null;
+  const typed = String(req.question ?? '').trim();
+  const input = req.input.trim();
+  if (!typed && !input) return null;
+  let task: string;
+  if (req.command === 'ask') task = typed;
+  else if (Object.hasOwn(INSTRUCTIONS, req.command)) task = INSTRUCTIONS[req.command] + (typed && `\n\n${typed}`);
+  else return null;
+  if (!task) return null;
+  const from = input && `\n\nUse this text from my note "${req.title}":\n\n<text>\n${input}\n</text>`;
+  return `${task}${from}\n\nThe reply goes into my note as it is. Do not create or change files.`;
+}
+
 /** A slash command: runs claude on the text and streams the whole reply so far to the sender. */
 function ask(sender: WebContents, reqId: string, req: AskRequest): void {
   const key = `${sender.id}/${reqId}`;
   const send = (e: NoteAskEvent) => !sender.isDestroyed() && sender.send('notes:ask-event', reqId, e);
-  const instruction =
-    req?.command === 'ask' ? String(req.question ?? '').trim() : Object.hasOwn(INSTRUCTIONS, req?.command) ? INSTRUCTIONS[req.command as keyof typeof INSTRUCTIONS] : '';
-  if (!instruction || typeof req.input !== 'string' || typeof req.title !== 'string') return void send({ kind: 'error', message: 'This command is not valid.' });
+  const prompt = askPrompt(req);
+  if (!prompt) return void send({ kind: 'error', message: 'This command is not valid.' });
   runs.get(key)?.cancel();
   const cfg = getConfig();
   let text = '';
@@ -432,7 +515,7 @@ function ask(sender: WebContents, reqId: string, req: AskRequest): void {
   const run: ClaudeRun = runClaude({
     claudePath: cfg.claudePath,
     cwd: AGENT_HOME,
-    prompt: `${instruction}\n\nThe text is from my note "${req.title}":\n\n<text>\n${req.input}\n</text>`,
+    prompt,
     args: ['--dangerously-skip-permissions', '--model', cfg.models.chat, ...REPLY_STYLE_ARGS],
     onEvent: (e) => {
       if (runs.get(key) !== run) return; // replaced, stopped by a window close

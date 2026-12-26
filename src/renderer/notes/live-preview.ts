@@ -1,8 +1,13 @@
 import { Facet, StateEffect, StateField, type EditorState, type Extension, type Line, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { DRAWING } from '../../shared/notes';
+import { tagsInLine } from '../../shared/search';
+import { copyFrom, copyImage, copySvg } from '../lib/copy-image';
 import { renderMarkdown } from '../lib/markdown';
-import { isHidden, todoDecos, todoLine } from './todos';
+import { editDrawing, removeDrawing } from './drawing-link';
+import { TableWidget } from './table';
+import { inCode, isHidden, todoDecos, todoLine } from './todos';
 
 // Obsidian-style live preview: the file stays the markdown typed; marks hide except on lines the selection touches.
 // Inline decorations come from a view plugin (visible lines only). Block ones (mermaid diagrams, hidden to-dos)
@@ -116,9 +121,15 @@ class MermaidWidget extends WidgetType {
     const div = document.createElement('div');
     div.className = 'cm-n-mermaid';
     renderMarkdown(div, '```mermaid\n' + this.src + '\n```');
+    div.insertAdjacentHTML('beforeend', '<div class="cm-n-acts"><button type="button">Copy image</button></div>');
+    const copy = div.querySelector<HTMLButtonElement>('.cm-n-acts button')!;
+    copy.addEventListener('click', () => {
+      const svg = div.querySelector<SVGSVGElement>('.diagram svg');
+      if (svg) copyFrom(copy, () => copySvg(svg, ...paper(div.querySelector('.diagram')!)));
+    });
     div.addEventListener('mousedown', (e) => {
       e.preventDefault();
-      reveal(view, div);
+      if (e.target !== copy) reveal(view, div);
     });
     div.addEventListener('click', (e) => e.stopPropagation()); // markdown.ts opens the viewer on a diagram click; here a click edits
     watchHeight(view, div);
@@ -171,6 +182,78 @@ class ImageWidget extends WidgetType {
   }
 }
 
+/** The background and text color a picture has in the note, for a copy that looks the same. */
+function paper(el: Element): [string, string] {
+  const css = getComputedStyle(el);
+  return [css.backgroundColor, css.color];
+}
+
+const versions = new Map<string, number>(); // drawing file name → how often it was saved while this window is open
+const redraw = StateEffect.define<null>();
+const baseName = (src: string) => src.slice(src.lastIndexOf('/') + 1);
+
+/** A drawing alone on its line: always the picture, also on the caret's line, since its source is only a file name. */
+class DrawingWidget extends WidgetType {
+  constructor(readonly noteId: string, readonly src: string, readonly alt: string, readonly caret: boolean, readonly version = versions.get(baseName(src)) ?? 0) {
+    super();
+  }
+  eq(o: DrawingWidget): boolean {
+    return this.same(o) && o.caret === this.caret && o.version === this.version;
+  }
+  same(o: DrawingWidget): boolean {
+    return o.noteId === this.noteId && o.src === this.src && o.alt === this.alt;
+  }
+  get estimatedHeight(): number {
+    return 240;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const box = document.createElement('div');
+    box.className = 'cm-n-drawing';
+    box.innerHTML = `<button type="button" class="cm-n-drawing-open"><span>Loading drawing…</span></button>
+      <div class="cm-n-acts"><button type="button">Edit</button><button type="button">Copy image</button><button type="button">Remove</button></div>`;
+    const [open, edit, copy, remove] = box.querySelectorAll('button');
+    open.setAttribute('aria-label', `Edit drawing: ${this.alt}`);
+    edit.setAttribute('aria-label', `Edit drawing: ${this.alt}`);
+    edit.tabIndex = -1; // the picture is the same button
+    remove.setAttribute('aria-label', `Remove drawing: ${this.alt}`);
+    box.addEventListener('mousedown', (e) => e.preventDefault());
+    open.addEventListener('click', () => editDrawing(view, this.noteId, this.src, this.alt));
+    edit.addEventListener('click', () => editDrawing(view, this.noteId, this.src, this.alt));
+    copy.addEventListener('click', () => {
+      const img = open.querySelector('img');
+      if (img) copyFrom(copy, () => copyImage(img.src, paper(open)[0]));
+    });
+    remove.addEventListener('click', () => (removeDrawing(view, this.src), view.focus()));
+    this.fill(box);
+    watchHeight(view, box);
+    return box;
+  }
+  /** Keeps the element when only the caret or the picture changed, so it does not flicker. */
+  updateDOM(box: HTMLElement, _view: EditorView, from: WidgetType): boolean {
+    if (!(from instanceof DrawingWidget) || !this.same(from)) return false;
+    if (from.version !== this.version) this.fill(box);
+    box.classList.toggle('cm-n-caret', this.caret);
+    return true;
+  }
+  fill(box: HTMLElement): void {
+    box.classList.toggle('cm-n-caret', this.caret);
+    const open = box.querySelector('button')!;
+    void image(this.noteId, this.src).then((url) => {
+      if (!url) return void (open.textContent = `Drawing not found: ${this.src}`);
+      const img = new Image();
+      img.alt = '';
+      img.src = url;
+      open.replaceChildren(img);
+    });
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+  destroy(dom: HTMLElement): void {
+    observers.get(dom)?.disconnect();
+  }
+}
+
 class TextWidget extends WidgetType {
   constructor(readonly cls: string, readonly text: string) {
     super();
@@ -190,11 +273,12 @@ const bullet = new TextWidget('cm-n-bullet', '•');
 
 // ---- block decorations ----
 
-function blockDecos(state: EditorState): DecorationSet {
+function blockDecos(state: EditorState): Blocks {
   const { doc } = state;
   const tree = syntaxTree(state);
   const now = new Date();
   const out: Range<Decoration>[] = [];
+  const atomic: Range<Decoration>[] = [];
   tree.iterate({
     enter(n) {
       if (n.name === 'Image') {
@@ -203,10 +287,21 @@ function blockDecos(state: EditorState): DecorationSet {
         const line = doc.lineAt(n.from);
         if (!url || marks.length < 2 || n.to > line.to || doc.sliceString(line.from, n.from).trim() || doc.sliceString(n.to, line.to).trim()) return;
         const src = doc.sliceString(url.from, url.to).replace(/^<(.*)>$/, '$1');
+        if (DRAWING.test(src)) {
+          const alt = doc.sliceString(marks[0].to, marks[1].from);
+          const deco = Decoration.replace({ widget: new DrawingWidget(state.facet(noteIdFacet), src, alt, touches(state, line.from, line.to)), block: true }).range(line.from, line.to);
+          out.push(deco);
+          atomic.push(deco); // Backspace after a drawing takes the whole link
+        }
         if (LESSON.test(src) && !touches(state, line.from, line.to)) {
           const widget = new LessonWidget(state.facet(noteIdFacet), src, doc.sliceString(marks[0].to, marks[1].from));
           out.push(Decoration.replace({ widget, block: true }).range(line.from, line.to));
         }
+        return false;
+      }
+      if (n.name === 'Table' && n.node.parent?.name === 'Document') {
+        const [from, to] = [doc.lineAt(n.from).from, doc.lineAt(n.to).to];
+        if (!touches(state, from, to)) out.push(Decoration.replace({ widget: new TableWidget(doc.sliceString(from, to)), block: true }).range(from, to));
         return false;
       }
       if (n.name !== 'FencedCode') return;
@@ -234,16 +329,21 @@ function blockDecos(state: EditorState): DecorationSet {
       out.push(Decoration.replace({ block: true }).range(line.from, line.to));
     }
   }
-  return Decoration.set(out, true);
+  return { deco: Decoration.set(out, true), atomic: Decoration.set(atomic, true) };
 }
 
-const blocks = StateField.define<DecorationSet>({
+interface Blocks {
+  deco: DecorationSet;
+  atomic: DecorationSet;
+}
+
+const blocks = StateField.define<Blocks>({
   create: blockDecos,
   update(deco, tr) {
-    const redo = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(tick)) || syntaxTree(tr.state) !== syntaxTree(tr.startState);
+    const redo = tr.docChanged || tr.selection || tr.effects.some((e) => e.is(tick) || e.is(redraw)) || syntaxTree(tr.state) !== syntaxTree(tr.startState);
     return redo ? blockDecos(tr.state) : deco;
   },
-  provide: (f) => EditorView.decorations.from(f),
+  provide: (f) => [EditorView.decorations.from(f, (b) => b.deco), EditorView.atomicRanges.of((view) => view.state.field(f).atomic)],
 });
 
 // ---- inline decorations ----
@@ -252,7 +352,7 @@ function inlineDecos(view: EditorView, noteId: string): { deco: DecorationSet; a
   const { state } = view;
   const { doc } = state;
   const tree = syntaxTree(state);
-  const blk = state.field(blocks);
+  const blk = state.field(blocks).deco;
   const out: Range<Decoration>[] = [];
   const atomic: Range<Decoration>[] = [];
   const hide = (from: number, to: number) => from < to && out.push(Decoration.replace({}).range(from, to));
@@ -274,6 +374,10 @@ function inlineDecos(view: EditorView, noteId: string): { deco: DecorationSet; a
   for (const { from, to } of view.visibleRanges) {
     eachLine(from, to, (line) => {
       if (covered(line.from)) return;
+      for (const tag of tagsInLine(line.text)) {
+        const at = line.from + tag.from;
+        if (!inCode(tree, at)) out.push(Decoration.mark({ class: 'cm-n-tag' }).range(at, line.from + tag.to));
+      }
       const t = todoLine(line, tree);
       if (!t) return;
       todoLines.add(line.number);
@@ -356,13 +460,21 @@ function inlineDecos(view: EditorView, noteId: string): { deco: DecorationSet; a
   return { deco: Decoration.set(out, true), atomic: Decoration.set(atomic, true) };
 }
 
+let liveView: EditorView | null = null; // the window's one editor
+window.duski.on('notes:drawing', (file: string) => {
+  versions.set(file, (versions.get(file) ?? 0) + 1);
+  for (const key of images.keys()) if (key.endsWith(`/${file}`)) images.delete(key);
+  if (liveView?.dom.isConnected) liveView.dispatch({ effects: redraw.of(null) });
+});
+
 export function livePreview(noteId: string): Extension {
   const plugin = ViewPlugin.fromClass(
     class {
       deco: DecorationSet;
       atomic: DecorationSet;
       timer: number;
-      constructor(view: EditorView) {
+      constructor(readonly view: EditorView) {
+        liveView = view;
         ({ deco: this.deco, atomic: this.atomic } = inlineDecos(view, noteId));
         this.timer = window.setInterval(() => view.dispatch({ effects: tick.of(null) }), 30_000);
       }

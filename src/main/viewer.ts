@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain, screen } from 'electron';
+import { BrowserWindow, clipboard, ClipboardItem, ipcMain, screen } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 
 /** The diagram viewer: one window, 80% of the screen, always on top. A new diagram replaces the old one. */
@@ -38,6 +39,13 @@ export function initViewerIpc(): void {
     });
     w.on('closed', () => win === w && (win = null));
     void w.loadFile(path.join(__dirname, '..', 'static', 'viewer.html'));
+  });
+  // Copy as image (src/renderer/lib/copy-image.ts), in every window that shows diagrams.
+  ipcMain.handle('image:font', () => fs.promises.readFile(path.join(__dirname, '..', 'static', 'fonts', 'Virgil.woff2'), 'base64'));
+  ipcMain.handle('image:copy', async (_e, url: unknown) => {
+    const m = typeof url === 'string' ? /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(url) : null;
+    if (!m) throw new Error('This is not a PNG image.');
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([Buffer.from(m[1], 'base64')], { type: 'image/png' }) })]);
   });
   ipcMain.on('viewer:ready', (e) => e.sender.send('viewer:show', svg));
   ipcMain.on('viewer:minimize', () => win?.minimize()); // the taskbar button or a click on a diagram brings it back

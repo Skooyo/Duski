@@ -18,6 +18,10 @@ import { yaml } from '@codemirror/legacy-modes/mode/yaml';
 import { toml } from '@codemirror/legacy-modes/mode/toml';
 import { tags as t } from '@lezer/highlight';
 import { noteName } from '../../shared/notes';
+import { draw, setDrawingError } from './drawing-link';
+import { formatBar } from './format-bar';
+import { errText } from './sidebar';
+import { startAsk } from './slash';
 import { HINT, livePreview } from './live-preview';
 import { diff, enterAfterTags, inCode, joinLines, toggleAtCaret, todos } from './todos';
 
@@ -55,10 +59,10 @@ const highlight = HighlightStyle.define([
   { tag: [t.processingInstruction, t.contentSeparator, t.url, t.quote], color: 'var(--n-mute)' },
   { tag: t.monospace, fontFamily: 'var(--n-mono)' },
   { tag: t.comment, color: 'var(--n-mute)', fontStyle: 'italic' },
-  { tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword], color: 'var(--n-c3)' },
+  { tag: [t.keyword, t.modifier, t.controlKeyword, t.operatorKeyword], color: 'var(--n-kw)' },
   { tag: [t.string, t.special(t.string), t.regexp], color: 'var(--n-ok)' },
   { tag: [t.number, t.bool, t.null, t.atom], color: 'var(--n-warn)' },
-  { tag: [t.function(t.variableName), t.function(t.propertyName), t.propertyName, t.attributeName], color: 'var(--n-c2)' },
+  { tag: [t.function(t.variableName), t.function(t.propertyName), t.propertyName, t.attributeName], color: 'var(--n-fn)' },
   { tag: [t.typeName, t.className, t.namespace, t.tagName], color: 'var(--n-accent-strong)' },
   { tag: [t.meta, t.invalid], color: 'var(--n-bad)' },
 ]);
@@ -80,6 +84,15 @@ function wrap(mark: string): Command {
     return true;
   };
 }
+
+/** Ctrl+K: makes the selection a link and puts the caret where the address goes. */
+const link: Command = ({ state, dispatch }) => {
+  const r = state.selection.main;
+  const text = state.sliceDoc(r.from, r.to);
+  if (r.empty || text.includes('\n')) return false;
+  dispatch(state.update({ changes: { from: r.from, to: r.to, insert: `[${text}]()` }, selection: { anchor: r.from + text.length + 3 }, userEvent: 'input' }));
+  return true;
+};
 
 /** "[] " at a line start becomes "- [ ] ", the old Todo window's shortcut. */
 const todoShortcut = EditorView.inputHandler.of((view, from, to, text) => {
@@ -104,7 +117,7 @@ function readDataUrl(file: File): Promise<string> {
 }
 
 /** Pasted or dropped image files: saved under notes/assets/, then linked at the caret. Other content goes the normal way. */
-function addImages(view: EditorView, noteId: string, e: Event, files: FileList | undefined): boolean {
+function addImages(view: EditorView, noteId: string, e: Event, files: FileList | undefined, onError: (message: string) => void): boolean {
   const list = [...(files ?? [])].filter((f) => f.type.startsWith('image/'));
   if (!list.length) return false;
   e.preventDefault();
@@ -114,11 +127,12 @@ function addImages(view: EditorView, noteId: string, e: Event, files: FileList |
       if (!view.dom.isConnected) return;
       view.dispatch(view.state.replaceSelection(`![](${target})`), { userEvent: 'input.paste', scrollIntoView: true });
     }
-  })().catch((err) => console.error('Could not add the image:', err));
+  })().catch((err) => onError(`Could not add the image: ${errText(err)}`));
   return true;
 }
 
-export function createEditor(o: { parent: HTMLElement; noteId: string; text: string; onChange: (text: string) => void; extensions?: Extension[] }): NoteEditor {
+export function createEditor(o: { parent: HTMLElement; noteId: string; text: string; onChange: (text: string) => void; onError: (message: string) => void; extensions?: Extension[] }): NoteEditor {
+  setDrawingError(o.onError);
   const view = new EditorView({
     parent: o.parent,
     state: EditorState.create({
@@ -135,6 +149,8 @@ export function createEditor(o: { parent: HTMLElement; noteId: string; text: str
         keymap.of([
           { key: 'Mod-b', run: wrap('**') },
           { key: 'Mod-i', run: wrap('*') },
+          { key: 'Mod-k', run: link },
+          { key: 'Mod-Shift-d', run: (v) => draw(v, o.noteId) },
           { key: 'Mod-Enter', run: toggleAtCaret },
           { key: 'Tab', run: indentMore, shift: indentLess },
           ...defaultKeymap,
@@ -151,15 +167,24 @@ export function createEditor(o: { parent: HTMLElement; noteId: string; text: str
         livePreview(o.noteId),
         todos,
         todoShortcut,
+        formatBar([
+          { label: 'Bold', key: 'Ctrl+B', text: 'B', run: wrap('**') },
+          { label: 'Italic', key: 'Ctrl+I', text: 'I', run: wrap('*') },
+          { label: 'Strikethrough', text: 'S', run: wrap('~~') },
+          { label: 'Code', text: '</>', run: wrap('`') },
+          { label: 'Link', key: 'Ctrl+K', text: 'Link', run: link },
+          { label: 'Explain the selection', text: 'Explain', run: (v) => (startAsk(v, 'explain'), true) },
+          { label: 'Ask Duski about the selection', text: 'Ask Duski', run: (v) => (startAsk(v, 'ask'), true) },
+        ]),
         EditorView.domEventHandlers({
-          paste: (e, v) => addImages(v, o.noteId, e, e.clipboardData?.files),
+          paste: (e, v) => addImages(v, o.noteId, e, e.clipboardData?.files, o.onError),
           dragover: (e) => void (e.dataTransfer?.types.includes('Files') && e.preventDefault()), // else the drop may not fire
           drop: (e, v) => {
             const files = e.dataTransfer?.files;
             if (![...(files ?? [])].some((f) => f.type.startsWith('image/'))) return false;
             const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
             if (pos !== null) v.dispatch({ selection: { anchor: pos } });
-            return addImages(v, o.noteId, e, files);
+            return addImages(v, o.noteId, e, files, o.onError);
           },
         }),
         EditorView.updateListener.of((u) => {

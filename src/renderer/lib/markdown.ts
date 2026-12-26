@@ -61,6 +61,11 @@ export function renderMarkdown(el: HTMLElement, raw: string, breaks = false): vo
   }
 }
 
+/** One line of markdown, without a paragraph around it: a table cell. */
+export function renderInline(el: HTMLElement, raw: string): void {
+  el.innerHTML = DOMPurify.sanitize(md.parseInline(raw, { async: false }) as string);
+}
+
 function fill(fig: HTMLElement, d: Diagram): void {
   fig.classList.toggle('pending', !d.svg && !d.error);
   fig.classList.toggle('failed', !!d.error);

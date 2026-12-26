@@ -9,7 +9,7 @@
  * Channels. "invoke" = window.duski.invoke (returns a promise), "send" = window.duski.send, "event" = main → window.
  * - send   'notes:ready'                          → main answers with event 'notes:goto' when a note must open (toast click).
  * - invoke 'notes:list'                           → NoteInfo[]: Todo first, then by folder, then by name.
- * - event  'notes:list' (NoteInfo[])              → to every notes window when a note is added, removed or renamed.
+ * - event  'notes:list' (NoteInfo[])              → to every notes window when a note is added, removed or renamed, or its tags change.
  * - invoke 'notes:read' (id)                      → string, or null when the note does not exist.
  * - send   'notes:save' (id, base, text)          → writes `text` if the file still equals `base`. Else the outside change
  *                                                   wins: event 'notes:file' (id, current text) goes to the sender.
@@ -22,7 +22,11 @@
  * - invoke 'notes:rename' (id, path)              → new id. Same `path` form; can move the note to another folder.
  * - invoke 'notes:trash' (id)                     → the text the file had. The file goes to the Recycle Bin.
  * - invoke 'notes:restore' (id, text)             → id. Writes the file again (the undo of a trash).
- * - invoke 'notes:search' (query)                 → SearchHit[]: lines that contain the query (case ignored), at most 50.
+ * - invoke 'notes:search' (query)                 → SearchHit[]: the notes that have every word in the title or the text, best first, at most
+ *                                                   50. '#work' finds a tag, "two words" a phrase (src/shared/search.ts).
+ * - invoke 'notes:history' (id)                   → number[]: the times of the kept older versions, newest first.
+ * - invoke 'notes:version' (id, time)             → the text of that version, or null.
+ * - invoke 'notes:restore-version' (id, time)     → puts that text back. The text it replaces is kept as a version too.
  * - invoke 'notes:reminders'                      → Reminder[].
  * - event  'notes:reminders' (Reminder[])         → to every notes window when the list changes.
  * - send   'notes:check' (id, line, raw, done)    → checks or unchecks the to-do on `line` when that line still equals
@@ -30,6 +34,9 @@
  * - invoke 'notes:save-image' (id, dataUrl)       → the image saved under notes/assets/, as a markdown link target
  *                                                   relative to the note's folder ('assets/x.png', '../assets/x.png',
  *                                                   'notes/assets/x.png' for todo.md).
+ * - invoke 'notes:save-drawing' (id, src, svg)   → the link target. `src` null makes a new notes/assets/drawing-*.svg; a link
+ *                                                   target replaces that drawing.
+ * - event  'notes:drawing' (file name)            → to every notes window when a drawing was replaced.
  * - invoke 'notes:image' (id, src)                → a data: URL for an image link in that note, or null. Only files
  *                                                   inside the agent folder are served.
  * - invoke 'notes:lesson' (id, src)               → the duski-lesson:// URL of an interactive lesson linked as an image whose
@@ -51,6 +58,9 @@ export const TODO_ID = 'todo.md';
 /** The built-in Note helper page (src/renderer/notes/helper.ts): not a file, never saved, unknown to the main process. */
 export const HELP_ID = 'help';
 
+/** The file name of a drawing under notes/assets/. The SVG holds its shapes, so Duski can edit it again. */
+export const DRAWING = /(?:^|\/)drawing-[\w-]+\.svg$/i;
+
 export interface NoteInfo {
   id: string;
   /** File name without '.md'. */
@@ -59,6 +69,8 @@ export interface NoteInfo {
   folder: string;
   /** Last change, ms since epoch. */
   mtime: number;
+  /** The note's #tags, without '#', as first written. */
+  tags: string[];
 }
 
 /** An open to-do with a reminder, in a note other than Todo. */
@@ -72,21 +84,26 @@ export interface Reminder {
   due: string;
 }
 
+/** One note that matches a search. */
 export interface SearchHit {
   id: string;
-  line: number;
-  text: string;
+  /** The title or the folder has one of the words. */
+  inTitle: boolean;
+  /** The best matching lines, at most 3, cut around the match. */
+  lines: { line: number; text: string }[];
+  /** Matching lines that are not in `lines`. */
+  more: number;
 }
 
 export type SlashCommand = 'explain' | 'diagram' | 'summarize' | 'fix' | 'ask';
 
 export interface AskRequest {
   command: SlashCommand;
-  /** The selection, else the current block. */
+  /** The part of the note the user picked. '' when Duski reads only the typed text. */
   input: string;
   /** The note's name. */
   title: string;
-  /** Only for 'ask': the user's question. */
+  /** What the user typed: the question for 'ask', the topic for 'explain' and 'diagram'. */
   question?: string;
 }
 

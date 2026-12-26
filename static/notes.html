@@ -7,15 +7,20 @@
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="notes.css" />
   <link rel="stylesheet" href="notes-editor.css" />
+  <link rel="stylesheet" href="notes-drawing.css" />
 </head>
 <body class="notes">
   <header class="n-top">
     <button id="side-toggle" type="button" class="n-icon" aria-controls="side" aria-expanded="true" aria-label="Hide sidebar" aria-keyshortcuts="Control+\">
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/></svg>
     </button>
-    <span id="status" class="n-status" role="status" data-kind="ok"><span class="n-dot"></span><span>Saved</span></span>
+    <span id="status" class="n-status" data-kind="ok"><span class="n-dot"></span><span>Saved</span></span>
+    <span id="alert" class="n-sr" role="alert"></span>
     <span class="n-spacer"></span>
-    <button id="chat" type="button" class="n-btn n-accent">Chat about this note</button>
+    <button id="draw-btn" type="button" class="n-btn" aria-label="Draw" title="Draw (Ctrl+Shift+D)" aria-keyshortcuts="Control+Shift+D">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="m3 13 .8-3L11 2.8 13.2 5 6 12.2z"/></svg><span class="n-wide">Draw</span>
+    </button>
+    <button id="chat" type="button" class="n-btn n-accent"><span>Chat<span class="n-wide"> about this note</span></span></button>
     <button id="popout" type="button" class="n-btn">Pop out</button>
     <button id="pin" type="button" class="n-btn" aria-pressed="false" title="Keep on top">Pin</button>
   </header>
@@ -24,9 +29,13 @@
       <label class="n-search">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
         <span class="n-sr">Search notes</span>
-        <input id="search" type="search" placeholder="Search notes" />
-        <kbd title="Ctrl+P jumps to a note">Ctrl P</kbd>
+        <input id="search" type="search" placeholder="Search titles and text" title="Ctrl+Shift+F. Ctrl+P jumps to a note." aria-keyshortcuts="Control+Shift+F" aria-describedby="found" />
+        <button id="search-clear" type="button" aria-label="Clear the search" hidden>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>
+        </button>
       </label>
+      <div id="tags" class="n-tags" role="group" aria-label="Filter by tag" hidden></div>
+      <p id="found" class="n-found-count" role="status" hidden></p>
       <div id="list" class="n-list"></div>
       <div id="undo" class="n-undo" role="status" hidden></div>
       <div id="new-wrap"></div>
@@ -49,6 +58,39 @@
   <dialog id="switcher" class="n-switcher" aria-label="Go to a note">
     <input id="sw-input" type="text" role="combobox" aria-expanded="true" aria-controls="sw-list" aria-autocomplete="list" aria-label="Note name or text in a note" placeholder="Go to a note" />
     <ul id="sw-list" role="listbox" aria-label="Notes"></ul>
+  </dialog>
+  <dialog id="history" class="h-dialog" aria-labelledby="h-title">
+    <header><h2 id="h-title"></h2><button id="h-close" type="button" class="n-btn">Close</button></header>
+    <div class="h-body">
+      <ul aria-label="Versions"></ul>
+      <div class="h-view">
+        <div class="h-top"><p class="h-summary" role="status"></p><button id="h-restore" type="button" class="n-btn n-accent">Restore</button></div>
+        <div class="h-diff" tabindex="0" role="region" aria-label="What changes"></div>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="draw" class="d-dialog" aria-label="Drawing">
+    <style class="d-style"></style>
+    <header class="d-top">
+      <label class="d-alt"><span>Description</span><input id="d-alt" type="text" placeholder="What does it show?" autocomplete="off" /></label>
+      <span class="n-spacer"></span>
+      <span class="d-status" role="status"></span>
+      <button id="d-abandon" type="button" class="n-btn n-bad" hidden>Close without saving</button>
+      <button id="d-done" type="button" class="n-btn n-accent">Done</button>
+    </header>
+    <div class="d-stage">
+      <svg class="d-canvas" tabindex="0" role="application" aria-label="Canvas" aria-describedby="d-hint"><g class="d-shapes"></g><g class="d-over"></g></svg>
+      <p class="d-empty">Draw here. It saves by itself.</p>
+    </div>
+    <p id="d-hint" class="d-hint"></p>
+    <footer class="d-tools" role="group" aria-label="Drawing tools">
+      <div id="d-tools" role="group" aria-label="Tool"></div>
+      <div id="d-colors" role="group" aria-label="Color"></div>
+      <div id="d-sizes" role="group" aria-label="Thickness"></div>
+      <div id="d-edit" role="group" aria-label="Edit"></div>
+      <div id="d-zoom" role="group" aria-label="Zoom"></div>
+    </footer>
+    <span class="d-live n-sr" role="status"></span>
   </dialog>
   <script src="../dist/renderer/notes.js"></script>
 </body>

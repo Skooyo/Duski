@@ -1,4 +1,6 @@
 import type { NoteInfo, SearchHit } from '../../shared/notes';
+import { parseQuery } from '../../shared/search';
+import { mark } from './sidebar';
 
 // Ctrl+P: jump to a note by name or folder, then by a line inside it.
 
@@ -11,13 +13,13 @@ const listEl = document.getElementById('sw-list') as HTMLElement;
 let notes: NoteInfo[] = [];
 let go: (id: string, line?: number) => void = () => {};
 let items: Item[] = [];
-let hits: SearchHit[] = [];
+let hits: SearchHit[] | null = null; // null: no answer yet
 let active = 0;
 let timer: number | undefined;
 let returnTo: HTMLElement | null = null;
 
 input.addEventListener('input', () => {
-  hits = [];
+  hits = null;
   render();
   clearTimeout(timer);
   const q = input.value.trim();
@@ -49,7 +51,7 @@ export function openSwitcher(all: NoteInfo[], open: (id: string, line?: number) 
   go = open;
   returnTo = document.activeElement as HTMLElement | null;
   input.value = '';
-  hits = [];
+  hits = null;
   render();
   dialog.showModal();
   input.focus();
@@ -57,10 +59,15 @@ export function openSwitcher(all: NoteInfo[], open: (id: string, line?: number) 
 
 function render(): void {
   const q = input.value.trim().toLowerCase();
-  items = [
-    ...notes.filter((n) => `${n.folder}/${n.name}`.toLowerCase().includes(q)).map((n) => ({ id: n.id, name: n.name, sub: n.folder })),
-    ...hits.map((h) => ({ id: h.id, line: h.line, name: notes.find((n) => n.id === h.id)?.name ?? h.id, sub: h.text.trim() })),
-  ];
+  const query = parseQuery(q);
+  const info = (id: string) => notes.find((n) => n.id === id);
+  items = hits
+    ? hits.flatMap((h) => {
+        const name = info(h.id)?.name ?? h.id;
+        const lines = h.lines.map((l) => ({ id: h.id, line: l.line, name, sub: l.text }));
+        return h.inTitle || !lines.length ? [{ id: h.id, name, sub: info(h.id)?.folder ?? '' }, ...lines] : lines;
+      })
+    : notes.filter((n) => `${n.folder}/${n.name}`.toLowerCase().includes(q)).map((n) => ({ id: n.id, name: n.name, sub: n.folder }));
   active = Math.min(active, Math.max(0, items.length - 1));
   if (!q) active = 0;
   listEl.replaceChildren(
@@ -71,8 +78,8 @@ function render(): void {
       o.setAttribute('role', 'option');
       o.setAttribute('aria-selected', String(i === active));
       o.innerHTML = '<span class="n-sw-name"></span><span class="n-sw-sub"></span>';
-      o.firstChild!.textContent = it.name;
-      o.lastChild!.textContent = it.line === undefined ? it.sub : `Line ${it.line + 1}: ${it.sub}`;
+      mark(o.children[0], it.name, query);
+      mark(o.children[1], it.sub, query);
       return o;
     }),
   );
